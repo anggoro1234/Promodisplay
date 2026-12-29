@@ -110,18 +110,20 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const rootDir = import.meta.dirname ?? process.cwd();
 
-  const forwardedKeys = [
-    'BLOB_READ_WRITE_TOKEN',
-    'UPSTASH_REDIS_REST_URL',
-    'UPSTASH_REDIS_REST_TOKEN',
-    'KV_REST_API_URL',
-    'KV_REST_API_TOKEN',
-    'ADMIN_PASSCODE',
-    'ADMIN_SESSION_SECRET',
-  ];
-  for (const key of forwardedKeys) {
-    if (env[key] && !process.env[key]) {
-      process.env[key] = env[key];
+  for (const [key, value] of Object.entries(env)) {
+    if (
+      value &&
+      !process.env[key] &&
+      (key === 'BLOB_READ_WRITE_TOKEN' ||
+        key.endsWith('_READ_WRITE_TOKEN') ||
+        key.endsWith('_REST_URL') ||
+        key.endsWith('_REST_TOKEN') ||
+        key.endsWith('_REST_API_URL') ||
+        key.endsWith('_REST_API_TOKEN') ||
+        key === 'ADMIN_PASSCODE' ||
+        key === 'ADMIN_SESSION_SECRET')
+    ) {
+      process.env[key] = value;
     }
   }
 

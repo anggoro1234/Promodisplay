@@ -4,6 +4,7 @@ import path from 'node:path';
 import { head, put } from '@vercel/blob';
 import {
   getConfiguredBlobToken,
+  getConfiguredRedisCredentials,
   getRedisClient,
   getStorageCapabilities,
   isConfiguredEnvValue,
@@ -33,17 +34,13 @@ function getEnvPasscode(): string | null {
 }
 
 function getSessionSecretKey(): Buffer {
+  const redisCreds = getConfiguredRedisCredentials();
   const rawBase =
     (isConfiguredEnvValue(process.env.ADMIN_SESSION_SECRET)
       ? process.env.ADMIN_SESSION_SECRET.trim()
       : null) ||
     getConfiguredBlobToken() ||
-    (isConfiguredEnvValue(process.env.UPSTASH_REDIS_REST_TOKEN)
-      ? process.env.UPSTASH_REDIS_REST_TOKEN.trim()
-      : null) ||
-    (isConfiguredEnvValue(process.env.KV_REST_API_TOKEN)
-      ? process.env.KV_REST_API_TOKEN.trim()
-      : null) ||
+    redisCreds?.token ||
     getEnvPasscode() ||
     'sibsmart-local-dev-secret-v1';
 

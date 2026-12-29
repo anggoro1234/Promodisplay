@@ -51,18 +51,56 @@ export function isConfiguredEnvValue(value?: string): value is string {
 }
 
 export function getConfiguredBlobToken(): string | null {
-  const token = process.env.BLOB_READ_WRITE_TOKEN;
-  return isConfiguredEnvValue(token) ? token.trim() : null;
+  const direct = process.env.BLOB_READ_WRITE_TOKEN;
+  if (isConfiguredEnvValue(direct)) {
+    return direct.trim();
+  }
+
+  for (const [key, val] of Object.entries(process.env)) {
+    if (
+      key.endsWith('_READ_WRITE_TOKEN') &&
+      isConfiguredEnvValue(val) &&
+      val.trim().startsWith('vercel_blob_rw_')
+    ) {
+      return val.trim();
+    }
+  }
+  return null;
+}
+
+export function getConfiguredRedisCredentials(): { url: string; token: string } | null {
+  const explicitPairs: Array<[string | undefined, string | undefined]> = [
+    [process.env.UPSTASH_REDIS_REST_URL, process.env.UPSTASH_REDIS_REST_TOKEN],
+    [process.env.KV_REST_API_URL, process.env.KV_REST_API_TOKEN],
+  ];
+
+  for (const [rawUrl, rawToken] of explicitPairs) {
+    if (isConfiguredEnvValue(rawUrl) && isConfiguredEnvValue(rawToken)) {
+      return { url: rawUrl.trim(), token: rawToken.trim() };
+    }
+  }
+
+  for (const [key, rawUrl] of Object.entries(process.env)) {
+    if (!isConfiguredEnvValue(rawUrl)) continue;
+    let tokenKey: string | null = null;
+    if (key.endsWith('_KV_REST_API_URL')) {
+      tokenKey = key.replace(/_KV_REST_API_URL$/, '_KV_REST_API_TOKEN');
+    } else if (key.endsWith('_UPSTASH_REDIS_REST_URL')) {
+      tokenKey = key.replace(/_UPSTASH_REDIS_REST_URL$/, '_UPSTASH_REDIS_REST_TOKEN');
+    } else if (key.endsWith('_REST_URL')) {
+      tokenKey = key.replace(/_REST_URL$/, '_REST_TOKEN');
+    }
+    if (tokenKey && isConfiguredEnvValue(process.env[tokenKey])) {
+      return { url: rawUrl.trim(), token: process.env[tokenKey]!.trim() };
+    }
+  }
+
+  return null;
 }
 
 export function getStorageCapabilities(): StorageCapabilities {
   const hasBlob = Boolean(getConfiguredBlobToken());
-  const rawRedisUrl =
-    process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
-  const rawRedisToken =
-    process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
-  const hasRedis =
-    isConfiguredEnvValue(rawRedisUrl) && isConfiguredEnvValue(rawRedisToken);
+  const hasRedis = Boolean(getConfiguredRedisCredentials());
   const isVercel = Boolean(process.env.VERCEL);
 
   const mode =
@@ -83,15 +121,9 @@ export function getStorageCapabilities(): StorageCapabilities {
 }
 
 export function getRedisClient(): Redis | null {
-  const rawUrl =
-    process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
-  const rawToken =
-    process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
-
-  if (!isConfiguredEnvValue(rawUrl) || !isConfiguredEnvValue(rawToken)) {
-    return null;
-  }
-  return new Redis({ url: rawUrl.trim(), token: rawToken.trim() });
+  const creds = getConfiguredRedisCredentials();
+  if (!creds) return null;
+  return new Redis({ url: creds.url, token: creds.token });
 }
 
 function sanitizePromoType(value: unknown): PromoMediaType {

@@ -90,9 +90,24 @@ export const AdminAuthGate: React.FC<AdminAuthGateProps> = ({
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           {!authStatus.storageConfigured && (
-            <div className="px-3.5 py-2.5 rounded-lg bg-[#FFFBEB] border border-[#FCD34D] text-xs text-[#92400E]">
-              Cloud Storage belum terhubung di Vercel. Hubungkan Vercel Blob di Dashboard Storage
-              agar PIN dan database tersimpan permanen.
+            <div className="px-3.5 py-3 rounded-lg bg-[#FFFBEB] border border-[#FCD34D] text-xs text-[#92400E] space-y-1.5">
+              <p className="font-semibold text-[#78350F]">
+                Storage Vercel belum terhubung ke project ini
+              </p>
+              <ol className="list-decimal list-inside space-y-1 leading-relaxed">
+                <li>
+                  Buka <strong>Vercel Dashboard</strong> &rarr; pilih project ini &rarr; tab{' '}
+                  <strong>Storage</strong>.
+                </li>
+                <li>
+                  Buat atau hubungkan <strong>Blob</strong> (Public) &amp;{' '}
+                  <strong>Upstash Redis</strong> ke project ini (centang Production).
+                </li>
+                <li>
+                  Masuk tab <strong>Deployments</strong> &rarr; klik{' '}
+                  <strong>Redeploy</strong>, lalu refresh halaman ini.
+                </li>
+              </ol>
             </div>
           )}
 
