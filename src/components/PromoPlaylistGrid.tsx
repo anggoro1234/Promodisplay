@@ -238,7 +238,7 @@ export const PromoPlaylistGrid: React.FC<PromoPlaylistGridProps> = ({
               No {filter === 'all' ? 'promotions' : `${filter} promotions`} yet
             </p>
             <p className="text-sm text-[#4A6852] mt-1 max-w-md mx-auto">
-              Upload a local video or image file, or paste a media URL to include it in the SIBS Mart showcase and screensaver.
+              Upload a local video or image file, or paste a media URL to include it in the Amanmart showcase and screensaver.
             </p>
             <div className="flex items-center justify-center gap-3 mt-5">
               <button
@@ -277,7 +277,7 @@ export const PromoPlaylistGrid: React.FC<PromoPlaylistGridProps> = ({
                     onClick={() => {
                       if (promo.active) onPreviewPromo(promo.id);
                     }}
-                    className="relative aspect-video w-full bg-[#09150D] text-left overflow-hidden group cursor-pointer"
+                    className="relative aspect-video w-full bg-[#F6FAF6] text-left overflow-hidden group cursor-pointer"
                     title={promo.active ? 'Preview this promotion on main stage' : 'Paused promotion'}
                   >
                     <PromoVisualRenderer

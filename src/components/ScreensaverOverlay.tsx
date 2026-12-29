@@ -107,10 +107,10 @@ export const ScreensaverOverlay: React.FC<ScreensaverOverlayProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#07140B] select-none overflow-hidden"
+      className="fixed inset-0 z-50 bg-[#F6FAF6] select-none overflow-hidden"
       onClick={handleStageClick}
       role="region"
-      aria-label="SIBS Mart Screensaver"
+      aria-label="Amanmart Screensaver"
     >
       {currentPromo ? (
         <div className="w-full h-full">
@@ -131,7 +131,7 @@ export const ScreensaverOverlay: React.FC<ScreensaverOverlayProps> = ({
         <div className="w-full h-full bg-[#F7FAF7] flex flex-col items-center justify-center p-8 text-center">
           <img
             src={STORE_LOGO_PATH}
-            alt="SIBS Mart"
+            alt={settings.storeTitle || 'Amanmart'}
             referrerPolicy="no-referrer"
             className="w-full max-w-2xl h-auto object-contain mix-blend-multiply"
           />

@@ -218,7 +218,7 @@ export const PromoEditorModal: React.FC<PromoEditorModalProps> = ({
         fileName: sourceKind === 'uploaded' ? fileName : undefined,
         fileSize: sourceKind === 'uploaded' ? fileSize : undefined,
         mimeType: sourceKind === 'uploaded' ? mimeType : undefined,
-        title: title.trim() || 'SIBS Mart Promotion',
+        title: title.trim() || 'Amanmart Promotion',
         subtitle: subtitle.trim(),
         offerLabel: offerLabel.trim(),
         validUntil: validUntil.trim(),
@@ -259,7 +259,7 @@ export const PromoEditorModal: React.FC<PromoEditorModalProps> = ({
     fileName,
     fileSize,
     mimeType,
-    title: title || 'SIBS Mart Promotion',
+    title: title || 'Amanmart Promotion',
     subtitle,
     offerLabel,
     validUntil,
@@ -475,7 +475,7 @@ export const PromoEditorModal: React.FC<PromoEditorModalProps> = ({
 
             <div>
               <p className="text-xs font-semibold text-[#2A4732] mb-1.5">Live Slide Preview</p>
-              <div className="aspect-video w-full rounded-xl overflow-hidden border border-[#D4E2D6] bg-[#09150D]">
+              <div className="aspect-video w-full rounded-xl overflow-hidden border border-[#D4E2D6] bg-[#F6FAF6]">
                 <PromoVisualRenderer
                   promo={previewPromo}
                   resolvedUrl={previewResolvedUrl}
@@ -536,7 +536,7 @@ export const PromoEditorModal: React.FC<PromoEditorModalProps> = ({
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g., Promo Akhir Pekan SIBS Mart"
+                placeholder="e.g., Promo Akhir Pekan Amanmart"
                 className="w-full px-3.5 py-2 text-sm bg-white border border-[#C7D8C9] rounded-lg focus:outline-none focus:border-[#0B4A1E]"
               />
             </div>

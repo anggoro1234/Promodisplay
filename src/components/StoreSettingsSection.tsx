@@ -65,7 +65,7 @@ export const StoreSettingsSection: React.FC<StoreSettingsSectionProps> = ({
                 Screensaver &amp; Idle Behavior
               </h2>
               <p className="text-sm text-[#43614B] mt-1">
-                Turn any store monitor, cashier screen, or tablet into an automatic SIBS Mart promo screensaver.
+                Turn any store monitor, cashier screen, or tablet into an automatic Amanmart promo screensaver.
               </p>
             </div>
             <button
@@ -116,7 +116,7 @@ export const StoreSettingsSection: React.FC<StoreSettingsSectionProps> = ({
                   />
                   <span>
                     <span className="block text-sm font-medium text-[#112416]">
-                      Show SIBS Mart logo &amp; live clock corner card
+                      Show Amanmart logo &amp; live clock corner card
                     </span>
                     <span className="block text-xs text-[#4A6852]">
                       Keeps store branding and current time visible during screensaver playback.
@@ -171,7 +171,7 @@ export const StoreSettingsSection: React.FC<StoreSettingsSectionProps> = ({
                   Store Branding &amp; Logo Background
                 </h3>
                 <p className="text-xs text-[#4A6852] mt-1">
-                  Customize how the attached SIBS Mart logo appears as the app background and edit store text.
+                  Customize how the Amanmart watermark logo appears as the app background and edit store text.
                 </p>
               </div>
 

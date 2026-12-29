@@ -4,11 +4,203 @@ import {
   PromoMediaType,
   ScreensaverSettings,
   StorageCapabilities,
+  StoreBranchId,
   SyncedStoreState,
 } from '../types/promo';
 import { getMediaBlob, saveMediaBlob } from './mediaStorage';
 
 const CLIENT_ID_STORAGE_KEY = 'sibs_mart_client_id_v1';
+const ADMIN_TOKEN_STORAGE_KEY = 'sibs_mart_admin_token_v1';
+
+export class AdminUnauthorizedError extends Error {
+  constructor(message = 'Admin session expired or invalid. Please log in again.') {
+    super(message);
+    this.name = 'AdminUnauthorizedError';
+  }
+}
+
+export function getStoredAdminToken(): string | null {
+  try {
+    return localStorage.getItem(ADMIN_TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredAdminToken(token: string | null): void {
+  try {
+    if (token) {
+      localStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, token);
+    } else {
+      localStorage.removeItem(ADMIN_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getAdminAuthHeaders(): Record<string, string> {
+  const token = getStoredAdminToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+export interface AdminAuthStatus {
+  needsSetup: boolean;
+  hasEnvPasscode: boolean;
+  authenticated: boolean;
+  storageConfigured: boolean;
+}
+
+export async function fetchAdminAuthStatus(): Promise<AdminAuthStatus> {
+  const res = await fetch('/api/admin/auth', {
+    method: 'GET',
+    cache: 'no-store',
+    headers: {
+      Accept: 'application/json',
+      ...getAdminAuthHeaders(),
+    },
+  });
+  const data = (await res.json()) as Partial<AdminAuthStatus> & { error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || `Failed to check admin auth (${res.status})`);
+  }
+  return {
+    needsSetup: Boolean(data.needsSetup),
+    hasEnvPasscode: Boolean(data.hasEnvPasscode),
+    authenticated: Boolean(data.authenticated),
+    storageConfigured: data.storageConfigured !== false,
+  };
+}
+
+export async function setupAdminPasscode(passcode: string): Promise<string> {
+  const res = await fetch('/api/admin/auth', {
+    method: 'POST',
+    cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'setup', passcode }),
+  });
+  const data = (await res.json()) as { token?: string; error?: string };
+  if (!res.ok || !data.token) {
+    throw new Error(data.error || 'Failed to configure Admin PIN.');
+  }
+  setStoredAdminToken(data.token);
+  return data.token;
+}
+
+export async function loginAdminPasscode(passcode: string): Promise<string> {
+  const res = await fetch('/api/admin/auth', {
+    method: 'POST',
+    cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'login', passcode }),
+  });
+  const data = (await res.json()) as { token?: string; error?: string };
+  if (!res.ok || !data.token) {
+    throw new Error(data.error || 'Incorrect Admin PIN / Password.');
+  }
+  setStoredAdminToken(data.token);
+  return data.token;
+}
+
+export async function changeAdminPasscode(
+  currentPasscode: string,
+  newPasscode: string
+): Promise<string> {
+  const res = await fetch('/api/admin/auth', {
+    method: 'POST',
+    cache: 'no-store',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getAdminAuthHeaders(),
+    },
+    body: JSON.stringify({
+      action: 'change-pin',
+      currentPasscode,
+      newPasscode,
+    }),
+  });
+  const data = (await res.json()) as { token?: string; error?: string };
+  if (res.status === 401) {
+    throw new AdminUnauthorizedError(data.error);
+  }
+  if (!res.ok || !data.token) {
+    throw new Error(data.error || 'Failed to update Admin PIN.');
+  }
+  setStoredAdminToken(data.token);
+  return data.token;
+}
+
+export interface AdminMediaFileItem {
+  url: string;
+  pathname: string;
+  fileName: string;
+  size: number;
+  uploadedAt: number;
+  usedBy: Array<{
+    id: string;
+    title: string;
+    slideNumber: number;
+    branch: StoreBranchId;
+  }>;
+}
+
+export interface AdminMediaListResponse {
+  files: AdminMediaFileItem[];
+  totalBytes: number;
+  referencedCount: number;
+  orphanCount: number;
+  capabilities: StorageCapabilities;
+}
+
+export async function fetchAdminMediaList(): Promise<AdminMediaListResponse> {
+  const res = await fetch('/api/admin/media', {
+    method: 'GET',
+    cache: 'no-store',
+    headers: {
+      Accept: 'application/json',
+      ...getAdminAuthHeaders(),
+    },
+  });
+  const data = (await res.json()) as Partial<AdminMediaListResponse> & { error?: string };
+  if (res.status === 401) {
+    throw new AdminUnauthorizedError(data.error);
+  }
+  if (!res.ok) {
+    throw new Error(data.error || `Failed to load media storage list (${res.status})`);
+  }
+  return {
+    files: data.files ?? [],
+    totalBytes: data.totalBytes ?? 0,
+    referencedCount: data.referencedCount ?? 0,
+    orphanCount: data.orphanCount ?? 0,
+    capabilities: data.capabilities ?? {
+      mode: 'local-disk',
+      hasBlob: false,
+      hasRedis: false,
+      isVercel: false,
+    },
+  };
+}
+
+export async function deleteAdminMediaFiles(urls: string[]): Promise<number> {
+  const res = await fetch('/api/admin/media', {
+    method: 'DELETE',
+    cache: 'no-store',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getAdminAuthHeaders(),
+    },
+    body: JSON.stringify({ urls }),
+  });
+  const data = (await res.json()) as { deletedCount?: number; error?: string };
+  if (res.status === 401) {
+    throw new AdminUnauthorizedError(data.error);
+  }
+  if (!res.ok) {
+    throw new Error(data.error || `Failed to delete media (${res.status})`);
+  }
+  return data.deletedCount ?? 0;
+}
 
 export type FetchRemoteStateResult =
   | {
@@ -48,30 +240,26 @@ export function isLocalServerMediaUrl(url?: string): boolean {
   return Boolean(url && url.startsWith('/api/local-media/'));
 }
 
-/**
- * Returns true if an uploaded promo's binary is NOT stored in persistent cloud storage yet
- * (either living only in browser IndexedDB or only on the local Vite dev disk).
- */
 export function isPromoPendingCloudUpload(promo: PromoItem): boolean {
   if (promo.sourceKind !== 'uploaded') return false;
   return !isCloudMediaUrl(promo.mediaUrl);
 }
 
-/**
- * Returns true if an uploaded promo's binary lives only in browser IndexedDB
- * (no server/cloud mediaUrl at all).
- */
 export function isPromoBrowserOnly(promo: PromoItem): boolean {
   if (promo.sourceKind !== 'uploaded') return false;
   return !promo.mediaUrl;
 }
 
-export async function fetchRemoteState(sinceVersion?: number): Promise<FetchRemoteStateResult> {
-  const query =
-    sinceVersion !== undefined && Number.isFinite(sinceVersion)
-      ? `?sinceVersion=${encodeURIComponent(String(sinceVersion))}`
-      : '';
-  const res = await fetch(`/api/state${query}`, {
+export async function fetchRemoteState(
+  branch: StoreBranchId = 'main',
+  sinceVersion?: number
+): Promise<FetchRemoteStateResult> {
+  const params = new URLSearchParams();
+  params.set('branch', branch);
+  if (sinceVersion !== undefined && Number.isFinite(sinceVersion)) {
+    params.set('sinceVersion', String(sinceVersion));
+  }
+  const res = await fetch(`/api/state?${params.toString()}`, {
     method: 'GET',
     cache: 'no-store',
     headers: { Accept: 'application/json' },
@@ -123,13 +311,18 @@ export async function fetchRemoteState(sinceVersion?: number): Promise<FetchRemo
 
 export async function pushRemoteState(
   promos: PromoItem[],
-  settings: ScreensaverSettings
+  settings: ScreensaverSettings,
+  branch: StoreBranchId = 'main'
 ): Promise<{ state: SyncedStoreState; capabilities: StorageCapabilities }> {
-  const res = await fetch('/api/state', {
+  const res = await fetch(`/api/state?branch=${encodeURIComponent(branch)}`, {
     method: 'POST',
     cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...getAdminAuthHeaders(),
+    },
     body: JSON.stringify({
+      branch,
       promos,
       settings,
       updatedBy: getOrCreateClientId(),
@@ -142,6 +335,10 @@ export async function pushRemoteState(
     capabilities?: StorageCapabilities;
     error?: string;
   };
+
+  if (res.status === 401) {
+    throw new AdminUnauthorizedError(data.error);
+  }
 
   if (!res.ok || !data.state) {
     throw new Error(data.error || `Failed to save sync state (${res.status})`);
@@ -177,6 +374,11 @@ function uploadToLocalServer(
     xhr.setRequestHeader('X-File-Name', encodeURIComponent(fileName));
     xhr.setRequestHeader('Content-Type', contentType);
 
+    const token = getStoredAdminToken();
+    if (token) {
+      xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    }
+
     if (abortSignal) {
       if (abortSignal.aborted) {
         reject(new Error('Upload cancelled.'));
@@ -204,6 +406,10 @@ function uploadToLocalServer(
           url?: string;
           error?: string;
         };
+        if (xhr.status === 401) {
+          reject(new AdminUnauthorizedError(payload.error));
+          return;
+        }
         if (xhr.status >= 200 && xhr.status < 300 && payload.url) {
           onProgress?.(100);
           resolve(payload.url);
@@ -254,6 +460,7 @@ export async function uploadPromoMedia(
     const blob = await upload(pathname, file, {
       access: 'public',
       handleUploadUrl: '/api/blob/upload',
+      headers: getAdminAuthHeaders(),
       contentType: resolvedType,
       multipart: file.size > 5 * 1024 * 1024,
       abortSignal,
@@ -279,7 +486,11 @@ export async function uploadPromoMedia(
         mediaUrl: localUrl,
       };
     } catch (error) {
-      if (abortSignal?.aborted || (error instanceof Error && error.message === 'Upload cancelled.')) {
+      if (
+        error instanceof AdminUnauthorizedError ||
+        abortSignal?.aborted ||
+        (error instanceof Error && error.message === 'Upload cancelled.')
+      ) {
         throw error;
       }
       // Fallback to browser IndexedDB if local dev middleware is unavailable (e.g., vite preview)
@@ -381,7 +592,10 @@ export async function migratePromosMedia(
         mimeType: promo.mimeType || blob.type || undefined,
         updatedAt: Date.now(),
       };
-    } catch {
+    } catch (error) {
+      if (error instanceof AdminUnauthorizedError) {
+        throw error;
+      }
       failedTitles.push(promo.title || promo.id);
     }
   }

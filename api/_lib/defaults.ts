@@ -1,17 +1,27 @@
-import type { PromoItem, ScreensaverSettings } from './types.js';
+import type { PromoItem, ScreensaverSettings, StoreBranchId } from './types.js';
 
-export const DEFAULT_SETTINGS: ScreensaverSettings = {
-  idleTimeoutSec: 60,
-  showClockAndBrand: true,
-  muteVideos: true,
-  exitOnAnyClick: false,
-  backgroundMode: 'tiled',
-  backgroundOpacity: 0.14,
-  storeTitle: 'SIBS Mart',
-  storeTagline: 'Berkah, Hemat, Bersahabat',
-  runningBannerNote:
-    'Selamat Datang di SIBS Mart · Belanja Kebutuhan Harian Halal, Segar & Hemat Setiap Hari',
-};
+export function getDefaultSettingsForBranch(branch: StoreBranchId = 'main'): ScreensaverSettings {
+  const storeTitle =
+    branch === 'klm'
+      ? 'Amanmart Kalimalang'
+      : branch === 'krg'
+      ? 'Amanmart Kranggan'
+      : 'Amanmart';
+
+  return {
+    idleTimeoutSec: 60,
+    showClockAndBrand: true,
+    muteVideos: true,
+    exitOnAnyClick: false,
+    backgroundMode: 'tiled',
+    backgroundOpacity: 0.14,
+    storeTitle,
+    storeTagline: 'Halal Terjangkau',
+    runningBannerNote: `Selamat Datang di ${storeTitle} · Belanja Kebutuhan Harian Halal, Segar & Hemat Setiap Hari`,
+  };
+}
+
+export const DEFAULT_SETTINGS: ScreensaverSettings = getDefaultSettingsForBranch('main');
 
 export const STARTER_PROMOS: PromoItem[] = [
   {
@@ -19,11 +29,11 @@ export const STARTER_PROMOS: PromoItem[] = [
     type: 'image',
     sourceKind: 'template',
     templateTheme: 'forest',
-    title: 'Grand Opening SIBS Mart — Belanja Berkah & Hemat',
+    title: 'Promo Spesial Amanmart — Halal & Terjangkau',
     subtitle:
-      'Nikmati penawaran pembukaan untuk sembako pilihan, produk segar harian, dan paket keluarga halal terjangkau.',
+      'Nikmati penawaran pilihan untuk sembako harian, produk segar, dan paket keluarga halal terjangkau.',
     offerLabel: 'Hemat hingga 25%',
-    validUntil: 'Berlaku selama periode pembukaan',
+    validUntil: 'Berlaku selama periode promo',
     durationSec: 8,
     playFullVideo: false,
     fitMode: 'cover',
@@ -53,9 +63,9 @@ export const STARTER_PROMOS: PromoItem[] = [
     type: 'image',
     sourceKind: 'template',
     templateTheme: 'alabaster',
-    title: 'Produk Halal Terjangkau — Supported by Amanmart',
+    title: 'Amanmart — Produk Halal Terjangkau Setiap Hari',
     subtitle:
-      'Tambahkan video promosi atau flyer gambar toko Anda melalui tombol Tambah Promosi atau ubah slide ini kapan saja.',
+      'Kelola video promosi atau flyer gambar toko Anda melalui Panel Admin.',
     offerLabel: '100% Halal & Terjangkau',
     validUntil: 'Update promosi harian dengan mudah',
     durationSec: 8,

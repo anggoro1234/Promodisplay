@@ -116,6 +116,8 @@ export default defineConfig(({ mode }) => {
     'UPSTASH_REDIS_REST_TOKEN',
     'KV_REST_API_URL',
     'KV_REST_API_TOKEN',
+    'ADMIN_PASSCODE',
+    'ADMIN_SESSION_SECRET',
   ];
   for (const key of forwardedKeys) {
     if (env[key] && !process.env[key]) {
@@ -152,8 +154,35 @@ export default defineConfig(({ mode }) => {
               return;
             }
 
+            if (pathname === '/api/admin/auth') {
+              await handleApiModule(server, '/api/admin/auth.ts', req, res);
+              return;
+            }
+
+            if (pathname === '/api/admin/media') {
+              await handleApiModule(server, '/api/admin/media.ts', req, res);
+              return;
+            }
+
             if (pathname === '/api/local-media' && method === 'POST') {
               try {
+                const authMod = await server.ssrLoadModule('/api/_lib/adminAuth.ts');
+                const headers = new Headers();
+                for (const [key, val] of Object.entries(req.headers)) {
+                  if (typeof val === 'string') headers.set(key, val);
+                }
+                const authReq = new Request(
+                  `http://${req.headers.host || 'localhost:3000'}/api/local-media`,
+                  { method: 'POST', headers }
+                );
+                const auth = await authMod.requireAdminAuth(authReq);
+                if (!auth.ok) {
+                  res.statusCode = 401;
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify({ error: auth.error || 'Admin login required.' }));
+                  return;
+                }
+
                 await fs.promises.mkdir(localMediaDir, { recursive: true });
                 const headerName = String(req.headers['x-file-name'] || 'upload.bin');
                 const decodedName = decodeURIComponent(headerName);

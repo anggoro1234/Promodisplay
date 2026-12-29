@@ -82,7 +82,7 @@ export const PromoVisualRenderer: React.FC<PromoVisualRendererProps> = ({
           <div className="bg-white/95 rounded-xl px-3.5 py-2 shadow-sm border border-black/5 inline-flex items-center">
             <img
               src={STORE_LOGO_PATH}
-              alt="SIBS Mart"
+              alt="Amanmart"
               referrerPolicy="no-referrer"
               className="h-7 sm:h-9 w-auto object-contain"
             />
@@ -126,7 +126,7 @@ export const PromoVisualRenderer: React.FC<PromoVisualRendererProps> = ({
               : 'border-[#0B4A1E]/15 text-[#36593F]'
           } text-xs sm:text-sm`}
         >
-          <span>SIBS Mart · Berkah, Hemat, Bersahabat</span>
+          <span>Amanmart · Halal Terjangkau</span>
           {promo.validUntil && <span>{promo.validUntil}</span>}
         </div>
       </div>
@@ -152,7 +152,20 @@ export const PromoVisualRenderer: React.FC<PromoVisualRendererProps> = ({
   }
 
   return (
-    <div className="relative w-full h-full bg-[#09150D] overflow-hidden flex items-center justify-center">
+    <div className="relative w-full h-full bg-[#F6FAF6] overflow-hidden flex items-center justify-center">
+      {/* Amanmart Watermark Layer (visible around portrait/contain media, hidden under full landscape media) */}
+      <div
+        aria-hidden="true"
+        style={{
+          opacity: 0.24,
+          backgroundImage: `url(${STORE_LOGO_PATH})`,
+          backgroundSize: isScreensaver ? '22% auto' : '30% auto',
+          backgroundRepeat: 'repeat',
+          backgroundPosition: 'center',
+        }}
+        className="absolute inset-0 z-0 pointer-events-none select-none mix-blend-multiply"
+      />
+
       {promo.type === 'video' ? (
         <video
           key={`${promo.id}-${effectiveUrl}`}
@@ -174,24 +187,24 @@ export const PromoVisualRenderer: React.FC<PromoVisualRendererProps> = ({
             }
           }}
           onError={() => setMediaError(true)}
-          className={`w-full h-full ${
+          className={`relative z-10 w-full h-full bg-transparent ${
             promo.fitMode === 'contain' ? 'object-contain' : 'object-cover'
           }`}
         />
       ) : (
         <img
           src={effectiveUrl}
-          alt={promo.title || 'SIBS Mart Promotion'}
+          alt={promo.title || 'Amanmart Promotion'}
           referrerPolicy="no-referrer"
           onError={() => setMediaError(true)}
-          className={`w-full h-full ${
+          className={`relative z-10 w-full h-full bg-transparent ${
             promo.fitMode === 'contain' ? 'object-contain' : 'object-cover'
           }`}
         />
       )}
 
       {!isPlaying && promo.type === 'video' && (
-        <div className="absolute inset-0 flex items-center justify-center bg-black/25 pointer-events-none">
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/25 pointer-events-none">
           <div className="w-14 h-14 rounded-full bg-white/90 text-[#0B4A1E] flex items-center justify-center shadow-lg">
             <Play className="w-6 h-6 ml-0.5" />
           </div>
@@ -199,7 +212,7 @@ export const PromoVisualRenderer: React.FC<PromoVisualRendererProps> = ({
       )}
 
       {promo.showOverlay && (promo.title || promo.subtitle || promo.offerLabel) && (
-        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-5 sm:p-8 pt-16 text-white pointer-events-none">
+        <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-5 sm:p-8 pt-16 text-white pointer-events-none">
           <div className="max-w-3xl">
             {(promo.offerLabel || promo.validUntil) && (
               <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-[#9FE860] font-semibold mb-1.5">

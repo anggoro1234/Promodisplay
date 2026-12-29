@@ -2,27 +2,42 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { del, head, put } from '@vercel/blob';
 import { Redis } from '@upstash/redis';
-import { DEFAULT_SETTINGS } from './defaults.js';
-import type {
-  BackgroundMode,
-  PromoFitMode,
-  PromoItem,
-  PromoMediaType,
-  PromoSourceKind,
-  ScreensaverSettings,
-  StorageCapabilities,
-  SyncedStoreState,
-  TemplateTheme,
+import { getDefaultSettingsForBranch } from './defaults.js';
+import {
+  normalizeBranchId,
+  VALID_BRANCH_IDS,
+  type BackgroundMode,
+  type PromoFitMode,
+  type PromoItem,
+  type PromoMediaType,
+  type PromoSourceKind,
+  type ScreensaverSettings,
+  type StorageCapabilities,
+  type StoreBranchId,
+  type SyncedStoreState,
+  type TemplateTheme,
 } from './types.js';
 
-const REDIS_STATE_KEY = 'sibsmart:state:v1';
-const BLOB_STATE_PATH = '_sibsmart/playlist-state.json';
-
 export const LOCAL_DATA_DIR = path.resolve(process.cwd(), '.sibsmart-local');
-export const LOCAL_STATE_FILE = path.join(LOCAL_DATA_DIR, 'state.json');
 export const LOCAL_MEDIA_DIR = path.join(LOCAL_DATA_DIR, 'media');
 
-function isConfiguredEnvValue(value?: string): value is string {
+function getRedisStateKey(branch: StoreBranchId): string {
+  return branch === 'main' ? 'sibsmart:state:v1' : `sibsmart:state:${branch}:v1`;
+}
+
+function getBlobStatePath(branch: StoreBranchId): string {
+  return branch === 'main'
+    ? '_sibsmart/playlist-state.json'
+    : `_sibsmart/playlist-state-${branch}.json`;
+}
+
+function getLocalStateFile(branch: StoreBranchId): string {
+  return branch === 'main'
+    ? path.join(LOCAL_DATA_DIR, 'state.json')
+    : path.join(LOCAL_DATA_DIR, `state-${branch}.json`);
+}
+
+export function isConfiguredEnvValue(value?: string): value is string {
   const trimmed = value?.trim();
   if (!trimmed) return false;
   if (
@@ -67,7 +82,7 @@ export function getStorageCapabilities(): StorageCapabilities {
   };
 }
 
-function getRedisClient(): Redis | null {
+export function getRedisClient(): Redis | null {
   const rawUrl =
     process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
   const rawToken =
@@ -130,7 +145,7 @@ export function sanitizePromos(input: unknown): PromoItem[] {
           ? item.fileSize
           : undefined,
       mimeType: typeof item.mimeType === 'string' && item.mimeType ? item.mimeType : undefined,
-      title: typeof item.title === 'string' ? item.title.slice(0, 200) : 'SIBS Mart Promotion',
+      title: typeof item.title === 'string' ? item.title.slice(0, 200) : 'Amanmart Promotion',
       subtitle: typeof item.subtitle === 'string' ? item.subtitle.slice(0, 600) : '',
       offerLabel: typeof item.offerLabel === 'string' ? item.offerLabel.slice(0, 120) : '',
       validUntil: typeof item.validUntil === 'string' ? item.validUntil.slice(0, 120) : '',
@@ -155,12 +170,16 @@ export function sanitizePromos(input: unknown): PromoItem[] {
 
 function sanitizeBackgroundMode(value: unknown): BackgroundMode {
   if (value === 'centered' || value === 'tiled' || value === 'framed') return value;
-  return DEFAULT_SETTINGS.backgroundMode;
+  return 'tiled';
 }
 
-export function sanitizeSettings(input: unknown): ScreensaverSettings {
+export function sanitizeSettings(
+  input: unknown,
+  branch: StoreBranchId = 'main'
+): ScreensaverSettings {
+  const defaults = getDefaultSettingsForBranch(branch);
   if (!input || typeof input !== 'object') {
-    return { ...DEFAULT_SETTINGS };
+    return { ...defaults };
   }
   const raw = input as Record<string, unknown>;
   const idleNum = Number(raw.idleTimeoutSec);
@@ -170,38 +189,41 @@ export function sanitizeSettings(input: unknown): ScreensaverSettings {
     idleTimeoutSec:
       Number.isFinite(idleNum) && idleNum >= 0 && idleNum <= 3600
         ? Math.round(idleNum)
-        : DEFAULT_SETTINGS.idleTimeoutSec,
+        : defaults.idleTimeoutSec,
     showClockAndBrand:
       typeof raw.showClockAndBrand === 'boolean'
         ? raw.showClockAndBrand
-        : DEFAULT_SETTINGS.showClockAndBrand,
+        : defaults.showClockAndBrand,
     muteVideos:
-      typeof raw.muteVideos === 'boolean' ? raw.muteVideos : DEFAULT_SETTINGS.muteVideos,
+      typeof raw.muteVideos === 'boolean' ? raw.muteVideos : defaults.muteVideos,
     exitOnAnyClick:
       typeof raw.exitOnAnyClick === 'boolean'
         ? raw.exitOnAnyClick
-        : DEFAULT_SETTINGS.exitOnAnyClick,
+        : defaults.exitOnAnyClick,
     backgroundMode: sanitizeBackgroundMode(raw.backgroundMode),
     backgroundOpacity:
       Number.isFinite(opacityNum)
         ? Math.max(0.05, Math.min(0.35, Number(opacityNum.toFixed(2))))
-        : DEFAULT_SETTINGS.backgroundOpacity,
+        : defaults.backgroundOpacity,
     storeTitle:
       typeof raw.storeTitle === 'string'
         ? raw.storeTitle.slice(0, 80)
-        : DEFAULT_SETTINGS.storeTitle,
+        : defaults.storeTitle,
     storeTagline:
       typeof raw.storeTagline === 'string'
         ? raw.storeTagline.slice(0, 120)
-        : DEFAULT_SETTINGS.storeTagline,
+        : defaults.storeTagline,
     runningBannerNote:
       typeof raw.runningBannerNote === 'string'
         ? raw.runningBannerNote.slice(0, 240)
-        : DEFAULT_SETTINGS.runningBannerNote,
+        : defaults.runningBannerNote,
   };
 }
 
-function normalizeStatePayload(raw: unknown): SyncedStoreState | null {
+function normalizeStatePayload(
+  raw: unknown,
+  branch: StoreBranchId
+): SyncedStoreState | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
   if (!Array.isArray(obj.promos)) return null;
@@ -214,60 +236,64 @@ function normalizeStatePayload(raw: unknown): SyncedStoreState | null {
         ? obj.updatedAt
         : Date.now(),
     updatedBy: typeof obj.updatedBy === 'string' ? obj.updatedBy : undefined,
+    branch,
     promos: sanitizePromos(obj.promos),
-    settings: sanitizeSettings(obj.settings),
+    settings: sanitizeSettings(obj.settings, branch),
   };
 }
 
-export async function readStoreState(): Promise<{
+export async function readStoreState(rawBranch?: string | null): Promise<{
   found: boolean;
   state: SyncedStoreState | null;
   capabilities: StorageCapabilities;
+  branch: StoreBranchId;
 }> {
+  const branch = normalizeBranchId(rawBranch);
   const capabilities = getStorageCapabilities();
 
   if (capabilities.hasRedis) {
     const redis = getRedisClient();
     if (redis) {
-      const raw = await redis.get<SyncedStoreState>(REDIS_STATE_KEY);
-      const state = normalizeStatePayload(raw);
-      return { found: Boolean(state), state, capabilities };
+      const raw = await redis.get<SyncedStoreState>(getRedisStateKey(branch));
+      const state = normalizeStatePayload(raw, branch);
+      return { found: Boolean(state), state, capabilities, branch };
     }
   }
 
   const blobToken = getConfiguredBlobToken();
   if (capabilities.hasBlob && blobToken) {
     try {
-      const meta = await head(BLOB_STATE_PATH, { token: blobToken });
+      const meta = await head(getBlobStatePath(branch), { token: blobToken });
       const res = await fetch(`${meta.url}?t=${Date.now()}`, { cache: 'no-store' });
       if (res.ok) {
         const json = await res.json();
-        const state = normalizeStatePayload(json);
-        return { found: Boolean(state), state, capabilities };
+        const state = normalizeStatePayload(json, branch);
+        return { found: Boolean(state), state, capabilities, branch };
       }
     } catch {
-      // State blob does not exist yet
+      // State blob does not exist yet for this branch
     }
-    return { found: false, state: null, capabilities };
+    return { found: false, state: null, capabilities, branch };
   }
 
   if (!capabilities.isVercel) {
     try {
-      const content = await fs.readFile(LOCAL_STATE_FILE, 'utf8');
-      const state = normalizeStatePayload(JSON.parse(content));
-      return { found: Boolean(state), state, capabilities };
+      const content = await fs.readFile(getLocalStateFile(branch), 'utf8');
+      const state = normalizeStatePayload(JSON.parse(content), branch);
+      return { found: Boolean(state), state, capabilities, branch };
     } catch {
-      return { found: false, state: null, capabilities };
+      return { found: false, state: null, capabilities, branch };
     }
   }
 
-  return { found: false, state: null, capabilities };
+  return { found: false, state: null, capabilities, branch };
 }
 
 async function cleanupOrphanedMedia(
   prevPromos: PromoItem[],
   nextPromos: PromoItem[],
-  capabilities: StorageCapabilities
+  capabilities: StorageCapabilities,
+  currentBranch: StoreBranchId
 ): Promise<void> {
   const activeUrls = new Set(
     nextPromos
@@ -275,7 +301,7 @@ async function cleanupOrphanedMedia(
       .filter((u): u is string => typeof u === 'string' && u.length > 0)
   );
 
-  const removedUrls = Array.from(
+  const candidateRemovedUrls = Array.from(
     new Set(
       prevPromos
         .map((p) => p.mediaUrl)
@@ -286,6 +312,24 @@ async function cleanupOrphanedMedia(
     )
   );
 
+  if (candidateRemovedUrls.length === 0) return;
+
+  // Ensure media still referenced by other store branches is never deleted
+  for (const otherBranch of VALID_BRANCH_IDS) {
+    if (otherBranch === currentBranch) continue;
+    try {
+      const other = await readStoreState(otherBranch);
+      if (other.state) {
+        for (const p of other.state.promos) {
+          if (p.mediaUrl) activeUrls.add(p.mediaUrl);
+        }
+      }
+    } catch {
+      // Ignore read failures on other branches
+    }
+  }
+
+  const removedUrls = candidateRemovedUrls.filter((u) => !activeUrls.has(u));
   if (removedUrls.length === 0) return;
 
   const blobToken = getConfiguredBlobToken();
@@ -311,13 +355,16 @@ async function cleanupOrphanedMedia(
 }
 
 export async function writeStoreState(input: {
+  branch?: string | null;
   promos: unknown;
   settings: unknown;
   updatedBy?: string;
 }): Promise<{
   state: SyncedStoreState;
   capabilities: StorageCapabilities;
+  branch: StoreBranchId;
 }> {
+  const branch = normalizeBranchId(input.branch);
   const capabilities = getStorageCapabilities();
   if (capabilities.mode === 'unconfigured') {
     throw new Error(
@@ -327,7 +374,7 @@ export async function writeStoreState(input: {
 
   let prevState: SyncedStoreState | null = null;
   try {
-    const current = await readStoreState();
+    const current = await readStoreState(branch);
     prevState = current.state;
   } catch {
     prevState = null;
@@ -337,8 +384,9 @@ export async function writeStoreState(input: {
     version: (prevState?.version ?? 0) + 1,
     updatedAt: Date.now(),
     updatedBy: input.updatedBy?.slice(0, 64),
+    branch,
     promos: sanitizePromos(input.promos),
-    settings: sanitizeSettings(input.settings),
+    settings: sanitizeSettings(input.settings, branch),
   };
 
   if (capabilities.hasRedis) {
@@ -346,13 +394,13 @@ export async function writeStoreState(input: {
     if (!redis) {
       throw new Error('Redis client could not be initialized.');
     }
-    await redis.set(REDIS_STATE_KEY, nextState);
+    await redis.set(getRedisStateKey(branch), nextState);
   } else if (capabilities.hasBlob) {
     const blobToken = getConfiguredBlobToken();
     if (!blobToken) {
       throw new Error('Vercel Blob token is missing.');
     }
-    await put(BLOB_STATE_PATH, JSON.stringify(nextState), {
+    await put(getBlobStatePath(branch), JSON.stringify(nextState), {
       token: blobToken,
       access: 'public',
       allowOverwrite: true,
@@ -362,14 +410,21 @@ export async function writeStoreState(input: {
     });
   } else {
     await fs.mkdir(LOCAL_DATA_DIR, { recursive: true });
-    await fs.writeFile(LOCAL_STATE_FILE, JSON.stringify(nextState, null, 2), 'utf8');
-  }
-
-  if (prevState) {
-    await cleanupOrphanedMedia(prevState.promos, nextState.promos, capabilities).catch(
-      () => {}
+    await fs.writeFile(
+      getLocalStateFile(branch),
+      JSON.stringify(nextState, null, 2),
+      'utf8'
     );
   }
 
-  return { state: nextState, capabilities };
+  if (prevState) {
+    await cleanupOrphanedMedia(
+      prevState.promos,
+      nextState.promos,
+      capabilities,
+      branch
+    ).catch(() => {});
+  }
+
+  return { state: nextState, capabilities, branch };
 }

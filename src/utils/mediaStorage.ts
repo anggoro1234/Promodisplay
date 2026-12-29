@@ -1,74 +1,92 @@
-import { PromoItem, ScreensaverSettings } from '../types/promo';
+import { getBranchMeta, PromoItem, ScreensaverSettings, StoreBranchId } from '../types/promo';
 
 const DB_NAME = 'sibs_mart_media_db';
 const DB_VERSION = 1;
 const STORE_NAME = 'media_blobs';
 
-const PROMOS_STORAGE_KEY = 'sibs_mart_promos_v1';
-const SETTINGS_STORAGE_KEY = 'sibs_mart_settings_v1';
+function getPromosStorageKey(branch: StoreBranchId): string {
+  return branch === 'main' ? 'sibs_mart_promos_v1' : `amanmart_promos_${branch}_v1`;
+}
 
-export const DEFAULT_SETTINGS: ScreensaverSettings = {
-  idleTimeoutSec: 60,
-  showClockAndBrand: true,
-  muteVideos: true,
-  exitOnAnyClick: false,
-  backgroundMode: 'tiled',
-  backgroundOpacity: 0.14,
-  storeTitle: 'SIBS Mart',
-  storeTagline: 'Berkah, Hemat, Bersahabat',
-  runningBannerNote: 'Selamat Datang di SIBS Mart · Belanja Kebutuhan Harian Halal, Segar & Hemat Setiap Hari',
-};
+function getSettingsStorageKey(branch: StoreBranchId): string {
+  return branch === 'main' ? 'sibs_mart_settings_v1' : `amanmart_settings_${branch}_v1`;
+}
 
-export const STARTER_PROMOS: PromoItem[] = [
-  {
-    id: 'starter-grand-opening',
-    type: 'image',
-    sourceKind: 'template',
-    templateTheme: 'forest',
-    title: 'Grand Opening SIBS Mart — Belanja Berkah & Hemat',
-    subtitle: 'Nikmati penawaran pembukaan untuk sembako pilihan, produk segar harian, dan paket keluarga halal terjangkau.',
-    offerLabel: 'Hemat hingga 25%',
-    validUntil: 'Berlaku selama periode pembukaan',
-    durationSec: 8,
-    playFullVideo: false,
-    fitMode: 'cover',
-    showOverlay: true,
-    active: true,
-    updatedAt: Date.now(),
-  },
-  {
-    id: 'starter-paket-sembako',
-    type: 'image',
-    sourceKind: 'template',
-    templateTheme: 'lime',
-    title: 'Paket Hemat Keluarga — Beras Premium, Minyak & Gula',
-    subtitle: 'Pilihan paket sembako lengkap dengan harga bersahabat untuk kebutuhan dapur harian keluarga Anda.',
-    offerLabel: 'Paket Spesial Rp 99.000',
-    validUntil: 'Setiap akhir pekan · Stok tersedia',
-    durationSec: 8,
-    playFullVideo: false,
-    fitMode: 'cover',
-    showOverlay: true,
-    active: true,
-    updatedAt: Date.now() - 1000,
-  },
-  {
-    id: 'starter-halal-fresh',
-    type: 'image',
-    sourceKind: 'template',
-    templateTheme: 'alabaster',
-    title: 'Produk Halal Terjangkau — Supported by Amanmart',
-    subtitle: 'Tambahkan video promosi atau flyer gambar toko Anda melalui tombol Tambah Promosi atau ubah slide ini kapan saja.',
-    offerLabel: '100% Halal & Terjangkau',
-    validUntil: 'Update promosi harian dengan mudah',
-    durationSec: 8,
-    playFullVideo: false,
-    fitMode: 'cover',
-    showOverlay: true,
-    active: true,
-    updatedAt: Date.now() - 2000,
-  },
-];
+export function getDefaultSettingsForBranch(branch: StoreBranchId = 'main'): ScreensaverSettings {
+  const meta = getBranchMeta(branch);
+  return {
+    idleTimeoutSec: 60,
+    showClockAndBrand: true,
+    muteVideos: true,
+    exitOnAnyClick: false,
+    backgroundMode: 'tiled',
+    backgroundOpacity: 0.14,
+    storeTitle: meta.defaultTitle,
+    storeTagline: meta.defaultTagline,
+    runningBannerNote: `Selamat Datang di ${meta.defaultTitle} · Belanja Kebutuhan Harian Halal, Segar & Hemat Setiap Hari`,
+  };
+}
+
+export const DEFAULT_SETTINGS: ScreensaverSettings = getDefaultSettingsForBranch('main');
+
+export function getStarterPromosForBranch(branch: StoreBranchId = 'main'): PromoItem[] {
+  const meta = getBranchMeta(branch);
+  return [
+    {
+      id: 'starter-grand-opening',
+      type: 'image',
+      sourceKind: 'template',
+      templateTheme: 'forest',
+      title: `Promo Spesial ${meta.defaultTitle} — Halal & Terjangkau`,
+      subtitle:
+        'Nikmati penawaran pilihan untuk sembako harian, produk segar, dan paket keluarga halal terjangkau.',
+      offerLabel: 'Hemat hingga 25%',
+      validUntil: 'Berlaku selama periode promo',
+      durationSec: 8,
+      playFullVideo: false,
+      fitMode: 'cover',
+      showOverlay: true,
+      active: true,
+      updatedAt: Date.now(),
+    },
+    {
+      id: 'starter-paket-sembako',
+      type: 'image',
+      sourceKind: 'template',
+      templateTheme: 'lime',
+      title: 'Paket Hemat Keluarga — Beras Premium, Minyak & Gula',
+      subtitle:
+        'Pilihan paket sembako lengkap dengan harga bersahabat untuk kebutuhan dapur harian keluarga Anda.',
+      offerLabel: 'Paket Spesial Rp 99.000',
+      validUntil: 'Setiap akhir pekan · Stok tersedia',
+      durationSec: 8,
+      playFullVideo: false,
+      fitMode: 'cover',
+      showOverlay: true,
+      active: true,
+      updatedAt: Date.now() - 1000,
+    },
+    {
+      id: 'starter-halal-fresh',
+      type: 'image',
+      sourceKind: 'template',
+      templateTheme: 'alabaster',
+      title: `${meta.defaultTitle} — Halal Terjangkau Setiap Hari`,
+      subtitle:
+        'Kelola video promosi atau flyer gambar toko Anda melalui Panel Admin.',
+      offerLabel: '100% Halal & Terjangkau',
+      validUntil: 'Update promosi harian dengan mudah',
+      durationSec: 8,
+      playFullVideo: false,
+      fitMode: 'cover',
+      showOverlay: true,
+      active: true,
+      updatedAt: Date.now() - 2000,
+    },
+  ];
+}
+
+export const STARTER_PROMOS: PromoItem[] = getStarterPromosForBranch('main');
 
 function openMediaDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -137,10 +155,10 @@ export async function deleteMediaBlob(mediaId: string): Promise<void> {
   }
 }
 
-export function loadPromosFromStorage(): PromoItem[] {
+export function loadPromosFromStorage(branch: StoreBranchId = 'main'): PromoItem[] {
   try {
-    const raw = localStorage.getItem(PROMOS_STORAGE_KEY);
-    if (!raw) return STARTER_PROMOS;
+    const raw = localStorage.getItem(getPromosStorageKey(branch));
+    if (!raw) return getStarterPromosForBranch(branch);
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
       return parsed;
@@ -148,34 +166,38 @@ export function loadPromosFromStorage(): PromoItem[] {
     if (Array.isArray(parsed) && parsed.length === 0) {
       return [];
     }
-    return STARTER_PROMOS;
+    return getStarterPromosForBranch(branch);
   } catch {
-    return STARTER_PROMOS;
+    return getStarterPromosForBranch(branch);
   }
 }
 
-export function savePromosToStorage(promos: PromoItem[]): void {
+export function savePromosToStorage(promos: PromoItem[], branch: StoreBranchId = 'main'): void {
   try {
-    localStorage.setItem(PROMOS_STORAGE_KEY, JSON.stringify(promos));
+    localStorage.setItem(getPromosStorageKey(branch), JSON.stringify(promos));
   } catch {
     // Ignore storage quota errors for metadata
   }
 }
 
-export function loadSettingsFromStorage(): ScreensaverSettings {
+export function loadSettingsFromStorage(branch: StoreBranchId = 'main'): ScreensaverSettings {
+  const defaults = getDefaultSettingsForBranch(branch);
   try {
-    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
+    const raw = localStorage.getItem(getSettingsStorageKey(branch));
+    if (!raw) return defaults;
     const parsed = JSON.parse(raw);
-    return { ...DEFAULT_SETTINGS, ...parsed };
+    return { ...defaults, ...parsed };
   } catch {
-    return DEFAULT_SETTINGS;
+    return defaults;
   }
 }
 
-export function saveSettingsToStorage(settings: ScreensaverSettings): void {
+export function saveSettingsToStorage(
+  settings: ScreensaverSettings,
+  branch: StoreBranchId = 'main'
+): void {
   try {
-    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+    localStorage.setItem(getSettingsStorageKey(branch), JSON.stringify(settings));
   } catch {
     // Ignore storage errors
   }

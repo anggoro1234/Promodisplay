@@ -22,6 +22,7 @@ interface PromoPreviewStageProps {
   secondsRemaining: number | null;
   idleSecondsLeft: number | null;
   settings: ScreensaverSettings;
+  readOnly?: boolean;
   onTogglePlay: () => void;
   onToggleMute: () => void;
   onPrev: () => void;
@@ -41,6 +42,7 @@ export const PromoPreviewStage: React.FC<PromoPreviewStageProps> = ({
   secondsRemaining,
   idleSecondsLeft,
   settings,
+  readOnly = false,
   onTogglePlay,
   onToggleMute,
   onPrev,
@@ -59,35 +61,37 @@ export const PromoPreviewStage: React.FC<PromoPreviewStageProps> = ({
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-6">
           <div className="max-w-2xl">
             <h1 className="font-display text-3xl sm:text-4xl lg:text-[2.75rem] font-extrabold tracking-tight text-[#0B4A1E] leading-[1.12] [text-wrap:balance]">
-              {settings.storeTitle || 'SIBS Mart'}
+              {settings.storeTitle || 'Amanmart'}
             </h1>
             <p className="mt-1.5 text-sm sm:text-base font-medium text-[#36533D]">
-              {settings.storeTagline || 'Berkah, Hemat, Bersahabat'}
+              {settings.storeTagline || 'Halal Terjangkau'}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => onAddPromo('video')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-sm font-semibold text-[#0B4A1E] bg-white border border-[#C7D8C9] hover:border-[#0B4A1E] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>Insert Video</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onAddPromo('image')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-sm font-semibold text-[#0B4A1E] bg-white border border-[#C7D8C9] hover:border-[#0B4A1E] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>Insert Image</span>
-            </button>
-          </div>
+          {!readOnly && (
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => onAddPromo('video')}
+                className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-sm font-semibold text-[#0B4A1E] bg-white border border-[#C7D8C9] hover:border-[#0B4A1E] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>Insert Video</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onAddPromo('image')}
+                className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-sm font-semibold text-[#0B4A1E] bg-white border border-[#C7D8C9] hover:border-[#0B4A1E] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>Insert Image</span>
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="bg-white border border-[#D8E4DA] rounded-2xl overflow-hidden shadow-sm">
-          <div className="relative aspect-video w-full bg-[#09150D]">
+          <div className="relative aspect-video w-full bg-[#F6FAF6]">
             {currentPromo ? (
               <PromoVisualRenderer
                 promo={currentPromo}
@@ -97,27 +101,31 @@ export const PromoPreviewStage: React.FC<PromoPreviewStageProps> = ({
                 onVideoEnded={onNext}
               />
             ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center text-white">
+              <div className="w-full h-full bg-[#112216] flex flex-col items-center justify-center p-8 text-center text-white">
                 <p className="font-display text-xl font-bold">No Active Promotions</p>
                 <p className="text-sm text-emerald-100/75 mt-2 max-w-md">
-                  Insert a promotional video or image, or enable an existing item in the playlist below to preview it here.
+                  {readOnly
+                    ? 'Belum ada promosi aktif yang ditampilkan saat ini.'
+                    : 'Insert a promotional video or image, or enable an existing item in the playlist below to preview it here.'}
                 </p>
-                <div className="flex items-center gap-3 mt-5">
-                  <button
-                    type="button"
-                    onClick={() => onAddPromo('video')}
-                    className="px-4 py-2 text-sm font-semibold bg-[#5CB811] text-[#072610] rounded-lg hover:bg-[#69CA19] transition-colors cursor-pointer"
-                  >
-                    Insert Video
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onAddPromo('image')}
-                    className="px-4 py-2 text-sm font-semibold bg-white/10 text-white border border-white/25 rounded-lg hover:bg-white/20 transition-colors cursor-pointer"
-                  >
-                    Insert Image
-                  </button>
-                </div>
+                {!readOnly && (
+                  <div className="flex items-center gap-3 mt-5">
+                    <button
+                      type="button"
+                      onClick={() => onAddPromo('video')}
+                      className="px-4 py-2 text-sm font-semibold bg-[#5CB811] text-[#072610] rounded-lg hover:bg-[#69CA19] transition-colors cursor-pointer"
+                    >
+                      Insert Video
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onAddPromo('image')}
+                      className="px-4 py-2 text-sm font-semibold bg-white/10 text-white border border-white/25 rounded-lg hover:bg-white/20 transition-colors cursor-pointer"
+                    >
+                      Insert Image
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -198,7 +206,7 @@ export const PromoPreviewStage: React.FC<PromoPreviewStageProps> = ({
                 </button>
               )}
 
-              {currentPromo && (
+              {!readOnly && currentPromo && (
                 <button
                   type="button"
                   onClick={() => onEditPromo(currentPromo)}

@@ -1,3 +1,4 @@
+import { requireAdminAuth } from './_lib/adminAuth.js';
 import { readStoreState, writeStoreState } from './_lib/cloudStore.js';
 
 const NO_STORE_HEADERS = {
@@ -7,10 +8,11 @@ const NO_STORE_HEADERS = {
 export async function GET(request: Request): Promise<Response> {
   try {
     const url = new URL(request.url);
+    const branchParam = url.searchParams.get('branch');
     const sinceParam = url.searchParams.get('sinceVersion');
     const sinceVersion = sinceParam ? Number(sinceParam) : null;
 
-    const { found, state, capabilities } = await readStoreState();
+    const { found, state, capabilities, branch } = await readStoreState(branchParam);
 
     if (
       found &&
@@ -22,6 +24,7 @@ export async function GET(request: Request): Promise<Response> {
       return Response.json(
         {
           status: 'unchanged',
+          branch,
           version: state.version,
           updatedAt: state.updatedAt,
           capabilities,
@@ -33,6 +36,7 @@ export async function GET(request: Request): Promise<Response> {
     return Response.json(
       {
         status: found && state ? 'ok' : 'empty',
+        branch,
         state,
         capabilities,
       },
@@ -50,8 +54,19 @@ export async function GET(request: Request): Promise<Response> {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const auth = await requireAdminAuth(request);
+  if (!auth.ok) {
+    return Response.json(
+      { error: auth.error || 'Admin authentication required.' },
+      { status: 401, headers: NO_STORE_HEADERS }
+    );
+  }
+
   try {
+    const url = new URL(request.url);
+    const queryBranch = url.searchParams.get('branch');
     const body = (await request.json()) as {
+      branch?: string;
       promos?: unknown;
       settings?: unknown;
       updatedBy?: string;
@@ -64,7 +79,8 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    const { state, capabilities } = await writeStoreState({
+    const { state, capabilities, branch } = await writeStoreState({
+      branch: body.branch || queryBranch,
       promos: body.promos,
       settings: body.settings,
       updatedBy: typeof body.updatedBy === 'string' ? body.updatedBy : undefined,
@@ -73,6 +89,7 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json(
       {
         status: 'ok',
+        branch,
         state,
         capabilities,
       },

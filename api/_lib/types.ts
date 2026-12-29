@@ -6,6 +6,15 @@ export type PromoFitMode = 'contain' | 'cover';
 
 export type TemplateTheme = 'forest' | 'lime' | 'alabaster';
 
+export type StoreBranchId = 'main' | 'klm' | 'krg';
+
+export const VALID_BRANCH_IDS: StoreBranchId[] = ['main', 'klm', 'krg'];
+
+export function normalizeBranchId(raw?: string | null): StoreBranchId {
+  if (raw === 'klm' || raw === 'krg') return raw;
+  return 'main';
+}
+
 export interface PromoItem {
   id: string;
   type: PromoMediaType;
@@ -55,6 +64,7 @@ export interface SyncedStoreState {
   version: number;
   updatedAt: number;
   updatedBy?: string;
+  branch?: StoreBranchId;
   promos: PromoItem[];
   settings: ScreensaverSettings;
 }

@@ -12,12 +12,12 @@ export const TopBar: React.FC<TopBarProps> = ({
 }) => {
   return (
     <header className="sticky top-0 z-30 bg-white/88 backdrop-blur-md border-b border-[#DCE6DD]">
-      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
         <a
           href="#showcase"
           className="font-display text-lg font-extrabold tracking-tight text-[#0B4A1E] whitespace-nowrap shrink-0"
         >
-          {storeTitle || 'SIBS Mart'}
+          {storeTitle || 'Amanmart'}
         </a>
 
         <nav
@@ -29,24 +29,6 @@ export const TopBar: React.FC<TopBarProps> = ({
             className="hover:text-[#0B4A1E] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
           >
             Showcase
-          </a>
-          <a
-            href="#promotions"
-            className="hover:text-[#0B4A1E] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-          >
-            Promotions
-          </a>
-          <a
-            href="#screensaver-setup"
-            className="hover:text-[#0B4A1E] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-          >
-            Screensaver
-          </a>
-          <a
-            href="#store-settings"
-            className="hover:text-[#0B4A1E] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-          >
-            Settings
           </a>
         </nav>
 

@@ -6,6 +6,57 @@ export type PromoFitMode = 'contain' | 'cover';
 
 export type TemplateTheme = 'forest' | 'lime' | 'alabaster';
 
+export type StoreBranchId = 'main' | 'klm' | 'krg';
+
+export interface StoreBranchMeta {
+  id: StoreBranchId;
+  slug: string;
+  name: string;
+  storePath: string;
+  adminPath: string;
+  defaultTitle: string;
+  defaultTagline: string;
+}
+
+export const STORE_BRANCHES: StoreBranchMeta[] = [
+  {
+    id: 'main',
+    slug: 'main',
+    name: 'Utama',
+    storePath: '/',
+    adminPath: '/admin',
+    defaultTitle: 'Amanmart',
+    defaultTagline: 'Halal Terjangkau',
+  },
+  {
+    id: 'klm',
+    slug: 'klm',
+    name: 'Kalimalang',
+    storePath: '/klm',
+    adminPath: '/klm/admin',
+    defaultTitle: 'Amanmart Kalimalang',
+    defaultTagline: 'Halal Terjangkau',
+  },
+  {
+    id: 'krg',
+    slug: 'krg',
+    name: 'Kranggan',
+    storePath: '/krg',
+    adminPath: '/krg/admin',
+    defaultTitle: 'Amanmart Kranggan',
+    defaultTagline: 'Halal Terjangkau',
+  },
+];
+
+export function normalizeBranchId(raw?: string | null): StoreBranchId {
+  if (raw === 'klm' || raw === 'krg') return raw;
+  return 'main';
+}
+
+export function getBranchMeta(branch: StoreBranchId): StoreBranchMeta {
+  return STORE_BRANCHES.find((b) => b.id === branch) ?? STORE_BRANCHES[0];
+}
+
 export interface PromoItem {
   id: string;
   type: PromoMediaType;
@@ -55,8 +106,9 @@ export interface SyncedStoreState {
   version: number;
   updatedAt: number;
   updatedBy?: string;
+  branch?: StoreBranchId;
   promos: PromoItem[];
   settings: ScreensaverSettings;
 }
 
-export const STORE_LOGO_PATH = '/assets/aistudio/logo_sibs_baru_cd1ea413.jpg';
+export const STORE_LOGO_PATH = '/assets/aistudio/logo_amanmart.png';

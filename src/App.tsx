@@ -1,43 +1,87 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AdminAuthGate } from './components/AdminAuthGate';
+import { AdminDashboard } from './components/AdminDashboard';
 import { PromoEditorModal } from './components/PromoEditorModal';
-import { MigrationProgressState, PromoPlaylistGrid } from './components/PromoPlaylistGrid';
+import { MigrationProgressState } from './components/PromoPlaylistGrid';
 import { PromoPreviewStage } from './components/PromoPreviewStage';
 import { ScreensaverOverlay } from './components/ScreensaverOverlay';
-import { StoreSettingsSection } from './components/StoreSettingsSection';
 import { TopBar } from './components/TopBar';
 import {
+  getBranchMeta,
+  normalizeBranchId,
   PromoItem,
   PromoMediaType,
   ScreensaverSettings,
   StorageCapabilities,
   STORE_LOGO_PATH,
+  StoreBranchId,
   SyncedStoreState,
 } from './types/promo';
 import {
+  AdminAuthStatus,
+  AdminUnauthorizedError,
+  fetchAdminAuthStatus,
   fetchRemoteState,
   isCloudMediaUrl,
   isPromoBrowserOnly,
   isPromoPendingCloudUpload,
   migratePromosMedia,
   pushRemoteState,
+  setStoredAdminToken,
 } from './utils/cloudSync';
 import {
-  DEFAULT_SETTINGS,
   deleteMediaBlob,
+  getDefaultSettingsForBranch,
   getMediaBlob,
+  getStarterPromosForBranch,
   loadPromosFromStorage,
   loadSettingsFromStorage,
   savePromosToStorage,
   saveSettingsToStorage,
-  STARTER_PROMOS,
 } from './utils/mediaStorage';
 
 const SYNC_CHANNEL_NAME = 'sibsmart-promo-sync-v1';
 
+type AppRoute = 'store' | 'admin';
+
+interface ParsedLocation {
+  route: AppRoute;
+  branch: StoreBranchId;
+}
+
+function parseLocation(): ParsedLocation {
+  if (typeof window === 'undefined') {
+    return { route: 'store', branch: 'main' };
+  }
+  const clean = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+  if (clean === '/admin') {
+    const paramBranch = new URLSearchParams(window.location.search).get('branch');
+    return { route: 'admin', branch: normalizeBranchId(paramBranch) };
+  }
+  if (clean === '/klm/admin') return { route: 'admin', branch: 'klm' };
+  if (clean === '/krg/admin') return { route: 'admin', branch: 'krg' };
+  if (clean === '/klm') return { route: 'store', branch: 'klm' };
+  if (clean === '/krg') return { route: 'store', branch: 'krg' };
+  return { route: 'store', branch: 'main' };
+}
+
+function buildPathFor(route: AppRoute, branch: StoreBranchId): string {
+  const meta = getBranchMeta(branch);
+  return route === 'admin' ? meta.adminPath : meta.storePath;
+}
+
 export default function App() {
-  const [promos, setPromos] = useState<PromoItem[]>(() => loadPromosFromStorage());
+  const initialLoc = useMemo(() => parseLocation(), []);
+  const [route, setRoute] = useState<AppRoute>(initialLoc.route);
+  const [branch, setBranch] = useState<StoreBranchId>(initialLoc.branch);
+  const [authStatus, setAuthStatus] = useState<AdminAuthStatus | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+
+  const [promos, setPromos] = useState<PromoItem[]>(() =>
+    loadPromosFromStorage(initialLoc.branch)
+  );
   const [settings, setSettings] = useState<ScreensaverSettings>(() =>
-    loadSettingsFromStorage()
+    loadSettingsFromStorage(initialLoc.branch)
   );
   const [resolvedUrls, setResolvedUrls] = useState<Record<string, string>>({});
 
@@ -65,6 +109,7 @@ export default function App() {
   const [editingPromo, setEditingPromo] = useState<PromoItem | null>(null);
 
   const objectUrlsRef = useRef<Record<string, string>>({});
+  const branchRef = useRef<StoreBranchId>(branch);
   const promosRef = useRef<PromoItem[]>(promos);
   const settingsRef = useRef<ScreensaverSettings>(settings);
   const capabilitiesRef = useRef<StorageCapabilities | null>(capabilities);
@@ -74,6 +119,10 @@ export default function App() {
   const writeQueueRef = useRef<Promise<void>>(Promise.resolve());
   const settingsDebounceRef = useRef<number | null>(null);
   const broadcastRef = useRef<BroadcastChannel | null>(null);
+
+  useEffect(() => {
+    branchRef.current = branch;
+  }, [branch]);
 
   useEffect(() => {
     promosRef.current = promos;
@@ -87,27 +136,78 @@ export default function App() {
     capabilitiesRef.current = capabilities;
   }, [capabilities]);
 
-  const applyRemoteState = useCallback((remote: SyncedStoreState) => {
-    lastSyncedVersionRef.current = remote.version;
-    setSyncVersion(remote.version);
-    setLastSyncedAt(remote.updatedAt || Date.now());
-    setSyncError(null);
+  useEffect(() => {
+    const titlePrefix = settings.storeTitle || getBranchMeta(branch).defaultTitle;
+    document.title =
+      route === 'admin'
+        ? `Admin — ${titlePrefix}`
+        : `${titlePrefix} — Promo Display & Screensaver`;
+  }, [route, branch, settings.storeTitle]);
 
-    promosRef.current = remote.promos;
-    setPromos(remote.promos);
-    savePromosToStorage(remote.promos);
-
-    const prevMute = settingsRef.current.muteVideos;
-    settingsRef.current = remote.settings;
-    setSettings(remote.settings);
-    saveSettingsToStorage(remote.settings);
-    if (remote.settings.muteVideos !== prevMute) {
-      setMuted(remote.settings.muteVideos);
+  const refreshAdminAuth = useCallback(async () => {
+    setAuthLoading(true);
+    try {
+      const status = await fetchAdminAuthStatus();
+      setAuthStatus(status);
+      if (!status.authenticated) {
+        setStoredAdminToken(null);
+      }
+    } catch {
+      setAuthStatus({
+        needsSetup: false,
+        hasEnvPasscode: false,
+        authenticated: false,
+        storageConfigured: true,
+      });
+    } finally {
+      setAuthLoading(false);
     }
   }, []);
 
+  const handleAuthExpired = useCallback(() => {
+    setStoredAdminToken(null);
+    setEditorOpen(false);
+    setEditingPromo(null);
+    refreshAdminAuth();
+  }, [refreshAdminAuth]);
+
+  useEffect(() => {
+    if (route === 'admin') {
+      refreshAdminAuth();
+    }
+  }, [route, refreshAdminAuth]);
+
+  const applyRemoteState = useCallback(
+    (remote: SyncedStoreState, targetBranch: StoreBranchId) => {
+      if (branchRef.current !== targetBranch) return;
+
+      lastSyncedVersionRef.current = remote.version;
+      setSyncVersion(remote.version);
+      setLastSyncedAt(remote.updatedAt || Date.now());
+      setSyncError(null);
+
+      promosRef.current = remote.promos;
+      setPromos(remote.promos);
+      savePromosToStorage(remote.promos, targetBranch);
+
+      const prevMute = settingsRef.current.muteVideos;
+      settingsRef.current = remote.settings;
+      setSettings(remote.settings);
+      saveSettingsToStorage(remote.settings, targetBranch);
+      if (remote.settings.muteVideos !== prevMute) {
+        setMuted(remote.settings.muteVideos);
+      }
+    },
+    []
+  );
+
   const enqueueRemoteWrite = useCallback(
-    (nextPromos: PromoItem[], nextSettings: ScreensaverSettings) => {
+    (
+      nextPromos: PromoItem[],
+      nextSettings: ScreensaverSettings,
+      explicitBranch?: StoreBranchId
+    ) => {
+      const targetBranch = explicitBranch ?? branchRef.current;
       const cap = capabilitiesRef.current;
       if (cap?.mode === 'unconfigured') {
         setSyncError(
@@ -122,19 +222,29 @@ export default function App() {
 
       const run = async () => {
         try {
-          const res = await pushRemoteState(nextPromos, nextSettings);
+          const res = await pushRemoteState(nextPromos, nextSettings, targetBranch);
           setCapabilities(res.capabilities);
           capabilitiesRef.current = res.capabilities;
-          lastSyncedVersionRef.current = res.state.version;
-          setSyncVersion(res.state.version);
-          setLastSyncedAt(res.state.updatedAt || Date.now());
-          setSyncError(null);
+
+          if (branchRef.current === targetBranch) {
+            lastSyncedVersionRef.current = res.state.version;
+            setSyncVersion(res.state.version);
+            setLastSyncedAt(res.state.updatedAt || Date.now());
+            setSyncError(null);
+          }
+
           broadcastRef.current?.postMessage({
             type: 'state-updated',
+            branch: targetBranch,
             state: res.state,
           });
         } catch (err) {
-          setSyncError(err instanceof Error ? err.message : 'Failed to sync changes.');
+          if (err instanceof AdminUnauthorizedError) {
+            handleAuthExpired();
+            setSyncError(err.message);
+          } else {
+            setSyncError(err instanceof Error ? err.message : 'Failed to sync changes.');
+          }
         } finally {
           pendingWriteCountRef.current = Math.max(0, pendingWriteCountRef.current - 1);
           if (pendingWriteCountRef.current === 0 && settingsDebounceRef.current === null) {
@@ -148,11 +258,12 @@ export default function App() {
       writeQueueRef.current = nextTask;
       return nextTask;
     },
-    []
+    [handleAuthExpired]
   );
 
   const syncFromServer = useCallback(
-    async (isInitial: boolean) => {
+    async (isInitial: boolean, explicitBranch?: StoreBranchId) => {
+      const targetBranch = explicitBranch ?? branchRef.current;
       if (!isInitial && hasPendingLocalWriteRef.current) {
         return;
       }
@@ -164,7 +275,9 @@ export default function App() {
             ? undefined
             : lastSyncedVersionRef.current;
 
-        const res = await fetchRemoteState(sinceVersion);
+        const res = await fetchRemoteState(targetBranch, sinceVersion);
+        if (branchRef.current !== targetBranch) return;
+
         setCapabilities(res.capabilities);
         capabilitiesRef.current = res.capabilities;
 
@@ -197,7 +310,7 @@ export default function App() {
               ];
               promosRef.current = mergedPromos;
               setPromos(mergedPromos);
-              savePromosToStorage(mergedPromos);
+              savePromosToStorage(mergedPromos, targetBranch);
 
               lastSyncedVersionRef.current = res.state.version;
               setSyncVersion(res.state.version);
@@ -207,43 +320,96 @@ export default function App() {
             }
           }
 
-          applyRemoteState(res.state);
+          applyRemoteState(res.state, targetBranch);
           return;
         }
 
-        // Server store is empty (first run)
+        // Branch has no cloud state yet: keep branch defaults cleanly
         setSyncError(null);
-        if (isInitial && res.capabilities.mode !== 'unconfigured') {
-          const hasLocalMediaNeedingUpload = promosRef.current.some((p) =>
-            res.capabilities.hasBlob ? isPromoPendingCloudUpload(p) : isPromoBrowserOnly(p)
-          );
-
-          if (!hasLocalMediaNeedingUpload) {
-            await enqueueRemoteWrite(promosRef.current, settingsRef.current);
-          }
-        }
+        setSyncVersion(null);
+        setLastSyncedAt(null);
       } catch (err) {
-        setSyncError(err instanceof Error ? err.message : 'Unable to reach sync server.');
+        if (branchRef.current === targetBranch) {
+          setSyncError(err instanceof Error ? err.message : 'Unable to reach sync server.');
+        }
       } finally {
         if (pendingWriteCountRef.current === 0) {
           setIsSyncing(false);
         }
       }
     },
-    [applyRemoteState, enqueueRemoteWrite]
+    [applyRemoteState]
   );
 
-  // Initial load from server + same-browser BroadcastChannel listener
+  const navigateLocation = useCallback(
+    (targetRoute: AppRoute, targetBranch: StoreBranchId, pushHistory = true) => {
+      const prevBranch = branchRef.current;
+      if (settingsDebounceRef.current !== null) {
+        window.clearTimeout(settingsDebounceRef.current);
+        settingsDebounceRef.current = null;
+        enqueueRemoteWrite(promosRef.current, settingsRef.current, prevBranch);
+      }
+
+      const nextPath = buildPathFor(targetRoute, targetBranch);
+      if (pushHistory && window.location.pathname !== nextPath) {
+        window.history.pushState({}, '', nextPath);
+      }
+
+      setRoute(targetRoute);
+      if (prevBranch !== targetBranch) {
+        branchRef.current = targetBranch;
+        setBranch(targetBranch);
+        lastSyncedVersionRef.current = null;
+        setSyncVersion(null);
+        setLastSyncedAt(null);
+        setSyncError(null);
+        setCurrentIndex(0);
+
+        const cachedPromos = loadPromosFromStorage(targetBranch);
+        const cachedSettings = loadSettingsFromStorage(targetBranch);
+        promosRef.current = cachedPromos;
+        settingsRef.current = cachedSettings;
+        setPromos(cachedPromos);
+        setSettings(cachedSettings);
+        setMuted(cachedSettings.muteVideos);
+        syncFromServer(true, targetBranch);
+      }
+
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    },
+    [enqueueRemoteWrite, syncFromServer]
+  );
+
   useEffect(() => {
-    syncFromServer(true);
+    const handlePopState = () => {
+      const next = parseLocation();
+      navigateLocation(next.route, next.branch, false);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [navigateLocation]);
+
+  // Initial load + same-browser BroadcastChannel listener
+  useEffect(() => {
+    syncFromServer(true, branchRef.current);
 
     if (typeof BroadcastChannel !== 'undefined') {
       const channel = new BroadcastChannel(SYNC_CHANNEL_NAME);
       broadcastRef.current = channel;
-      channel.onmessage = (event: MessageEvent<{ type?: string; state?: SyncedStoreState }>) => {
-        if (event.data?.type === 'state-updated' && event.data.state) {
+      channel.onmessage = (
+        event: MessageEvent<{
+          type?: string;
+          branch?: StoreBranchId;
+          state?: SyncedStoreState;
+        }>
+      ) => {
+        if (
+          event.data?.type === 'state-updated' &&
+          event.data.state &&
+          (event.data.branch ?? 'main') === branchRef.current
+        ) {
           if (!hasPendingLocalWriteRef.current) {
-            applyRemoteState(event.data.state);
+            applyRemoteState(event.data.state, branchRef.current);
           }
         }
       };
@@ -267,13 +433,13 @@ export default function App() {
     const intervalMs = mode === 'cloud-blob-only' ? 30000 : 10000;
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
-        syncFromServer(false);
+        syncFromServer(false, branchRef.current);
       }
     }, intervalMs);
 
     const handleWakeSync = () => {
       if (document.visibilityState === 'visible') {
-        syncFromServer(false);
+        syncFromServer(false, branchRef.current);
       }
     };
 
@@ -320,21 +486,19 @@ export default function App() {
     };
   }, [promos]);
 
-  // Cleanup all Object URLs on unmount
   useEffect(() => {
     return () => {
       Object.values(objectUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
     };
   }, []);
 
-  // Persist local cache whenever promos or settings change
   useEffect(() => {
-    savePromosToStorage(promos);
-  }, [promos]);
+    savePromosToStorage(promos, branch);
+  }, [promos, branch]);
 
   useEffect(() => {
-    saveSettingsToStorage(settings);
-  }, [settings]);
+    saveSettingsToStorage(settings, branch);
+  }, [settings, branch]);
 
   const pendingMigrationPromos = useMemo(() => {
     if (capabilities?.hasBlob) {
@@ -361,9 +525,15 @@ export default function App() {
     setCurrentIndex((prev) => (prev - 1 + activePromos.length) % activePromos.length);
   }, [activePromos.length]);
 
-  // Showcase stage auto-advance timer when not in screensaver
+  // Showcase stage auto-advance timer on Store Display view
   useEffect(() => {
-    if (isScreensaverOpen || !isPlaying || !currentPromo || activePromos.length === 0) {
+    if (
+      route !== 'store' ||
+      isScreensaverOpen ||
+      !isPlaying ||
+      !currentPromo ||
+      activePromos.length === 0
+    ) {
       setSecondsRemaining(null);
       return;
     }
@@ -390,12 +560,14 @@ export default function App() {
     }, 1000);
 
     return () => window.clearInterval(interval);
-  }, [isScreensaverOpen, isPlaying, currentPromo, activePromos.length, safeIndex]);
+  }, [route, isScreensaverOpen, isPlaying, currentPromo, activePromos.length, safeIndex]);
 
-  // Auto-idle screensaver watcher
+  // Auto-idle screensaver watcher (paused inside /admin so editing is uninterrupted)
   useEffect(() => {
-    if (settings.idleTimeoutSec <= 0 || isScreensaverOpen || editorOpen) {
-      setIdleSecondsLeft(settings.idleTimeoutSec > 0 ? settings.idleTimeoutSec : null);
+    if (route === 'admin' || settings.idleTimeoutSec <= 0 || isScreensaverOpen || editorOpen) {
+      setIdleSecondsLeft(
+        route === 'store' && settings.idleTimeoutSec > 0 ? settings.idleTimeoutSec : null
+      );
       return;
     }
 
@@ -424,7 +596,7 @@ export default function App() {
       events.forEach((evt) => window.removeEventListener(evt, resetIdle));
       window.clearInterval(ticker);
     };
-  }, [settings.idleTimeoutSec, isScreensaverOpen, editorOpen]);
+  }, [route, settings.idleTimeoutSec, isScreensaverOpen, editorOpen]);
 
   const launchScreensaver = () => {
     setIsScreensaverOpen(true);
@@ -455,10 +627,11 @@ export default function App() {
   };
 
   const commitPromosUpdate = (nextPromos: PromoItem[]) => {
+    const activeBranch = branchRef.current;
     promosRef.current = nextPromos;
     setPromos(nextPromos);
-    savePromosToStorage(nextPromos);
-    enqueueRemoteWrite(nextPromos, settingsRef.current);
+    savePromosToStorage(nextPromos, activeBranch);
+    enqueueRemoteWrite(nextPromos, settingsRef.current, activeBranch);
   };
 
   const handleSavePromo = (
@@ -538,20 +711,21 @@ export default function App() {
     commitPromosUpdate(next);
   };
 
-  const handlePreviewPromo = (id: string) => {
+  const handlePreviewPromoOnStore = (id: string) => {
     const activeIdx = activePromos.findIndex((p) => p.id === id);
     if (activeIdx !== -1) {
       setCurrentIndex(activeIdx);
       setIsPlaying(true);
-      document.getElementById('showcase')?.scrollIntoView({ behavior: 'smooth' });
+      navigateLocation('store', branchRef.current);
     }
   };
 
   const handleUpdateSettings = (partial: Partial<ScreensaverSettings>) => {
+    const activeBranch = branchRef.current;
     const nextSettings: ScreensaverSettings = { ...settingsRef.current, ...partial };
     settingsRef.current = nextSettings;
     setSettings(nextSettings);
-    saveSettingsToStorage(nextSettings);
+    saveSettingsToStorage(nextSettings, activeBranch);
 
     if (partial.muteVideos !== undefined) {
       setMuted(partial.muteVideos);
@@ -563,11 +737,12 @@ export default function App() {
     }
     settingsDebounceRef.current = window.setTimeout(() => {
       settingsDebounceRef.current = null;
-      enqueueRemoteWrite(promosRef.current, settingsRef.current);
+      enqueueRemoteWrite(promosRef.current, settingsRef.current, activeBranch);
     }, 500);
   };
 
   const handleResetDefaults = () => {
+    const activeBranch = branchRef.current;
     if (settingsDebounceRef.current !== null) {
       window.clearTimeout(settingsDebounceRef.current);
       settingsDebounceRef.current = null;
@@ -577,14 +752,17 @@ export default function App() {
       .map((p) => p.mediaId)
       .filter((id): id is string => Boolean(id));
 
-    promosRef.current = STARTER_PROMOS;
-    settingsRef.current = DEFAULT_SETTINGS;
-    setPromos(STARTER_PROMOS);
-    setSettings(DEFAULT_SETTINGS);
-    savePromosToStorage(STARTER_PROMOS);
-    saveSettingsToStorage(DEFAULT_SETTINGS);
+    const nextStarterPromos = getStarterPromosForBranch(activeBranch);
+    const nextDefaultSettings = getDefaultSettingsForBranch(activeBranch);
+
+    promosRef.current = nextStarterPromos;
+    settingsRef.current = nextDefaultSettings;
+    setPromos(nextStarterPromos);
+    setSettings(nextDefaultSettings);
+    savePromosToStorage(nextStarterPromos, activeBranch);
+    saveSettingsToStorage(nextDefaultSettings, activeBranch);
     setCurrentIndex(0);
-    setMuted(DEFAULT_SETTINGS.muteVideos);
+    setMuted(nextDefaultSettings.muteVideos);
 
     for (const mediaId of oldMediaIds) {
       deleteMediaBlob(mediaId);
@@ -595,10 +773,27 @@ export default function App() {
       }
     }
 
-    enqueueRemoteWrite(STARTER_PROMOS, DEFAULT_SETTINGS);
+    enqueueRemoteWrite(nextStarterPromos, nextDefaultSettings, activeBranch);
+  };
+
+  const handleImportDatabase = async (
+    importedPromos: PromoItem[],
+    importedSettings: ScreensaverSettings
+  ) => {
+    const activeBranch = branchRef.current;
+    promosRef.current = importedPromos;
+    settingsRef.current = importedSettings;
+    setPromos(importedPromos);
+    setSettings(importedSettings);
+    savePromosToStorage(importedPromos, activeBranch);
+    saveSettingsToStorage(importedSettings, activeBranch);
+    setMuted(importedSettings.muteVideos);
+    setCurrentIndex(0);
+    await enqueueRemoteWrite(importedPromos, importedSettings, activeBranch);
   };
 
   const handleMigrateLocalMedia = async () => {
+    const activeBranch = branchRef.current;
     const cap = capabilitiesRef.current;
     if (!cap || pendingMigrationPromos.length === 0 || migrationProgress) return;
 
@@ -617,8 +812,8 @@ export default function App() {
         const nextPromos = promosRef.current.map((p) => updatedMap[p.id] ?? p);
         promosRef.current = nextPromos;
         setPromos(nextPromos);
-        savePromosToStorage(nextPromos);
-        await enqueueRemoteWrite(nextPromos, settingsRef.current);
+        savePromosToStorage(nextPromos, activeBranch);
+        await enqueueRemoteWrite(nextPromos, settingsRef.current, activeBranch);
 
         for (const orig of pendingMigrationPromos) {
           if (updatedMap[orig.id] && orig.mediaId) {
@@ -638,6 +833,10 @@ export default function App() {
         );
       }
     } catch (err) {
+      if (err instanceof AdminUnauthorizedError) {
+        handleAuthExpired();
+        return;
+      }
       setMigrationError(
         err instanceof Error ? err.message : 'Failed to migrate local media.'
       );
@@ -649,9 +848,15 @@ export default function App() {
     }
   };
 
+  const handleLogoutAdmin = () => {
+    setStoredAdminToken(null);
+    setAuthStatus((prev) => (prev ? { ...prev, authenticated: false } : null));
+    refreshAdminAuth();
+  };
+
   return (
     <div className="relative min-h-screen bg-[#F6FAF6] text-[#112416] flex flex-col">
-      {/* Persistent SIBS Mart Logo App Background Layer */}
+      {/* Persistent Amanmart Logo Watermark Background Layer */}
       <div
         aria-hidden="true"
         className="fixed inset-0 z-0 pointer-events-none overflow-hidden select-none"
@@ -663,7 +868,7 @@ export default function App() {
               alt=""
               referrerPolicy="no-referrer"
               style={{ opacity: settings.backgroundOpacity }}
-              className="w-full max-w-4xl h-auto object-contain mix-blend-multiply"
+              className="w-full max-w-3xl h-auto object-contain mix-blend-multiply"
             />
           </div>
         )}
@@ -701,39 +906,36 @@ export default function App() {
         )}
       </div>
 
-      <div className="relative z-10 flex-1 flex flex-col">
-        <TopBar
-          storeTitle={settings.storeTitle}
-          onStartScreensaver={launchScreensaver}
-        />
-
-        <main className="flex-1">
-          <PromoPreviewStage
-            activePromos={activePromos}
-            currentIndex={safeIndex}
-            resolvedUrls={resolvedUrls}
-            isPlaying={isPlaying}
-            muted={muted}
-            secondsRemaining={secondsRemaining}
-            idleSecondsLeft={idleSecondsLeft}
-            settings={settings}
-            onTogglePlay={() => setIsPlaying((p) => !p)}
-            onToggleMute={() => setMuted((m) => !m)}
-            onPrev={handlePrev}
-            onNext={handleNext}
-            onSelectIndex={(idx) => setCurrentIndex(idx)}
-            onEditPromo={openEditModal}
-            onAddPromo={openNewEditor}
-            onLaunchScreensaver={launchScreensaver}
+      {route === 'admin' ? (
+        authLoading || !authStatus ? (
+          <div className="relative z-10 min-h-screen flex items-center justify-center p-6">
+            <div className="bg-white/95 border border-[#D8E4DA] rounded-xl px-6 py-4 text-sm font-medium text-[#35533E] shadow-xs">
+              Memeriksa sesi Panel Admin...
+            </div>
+          </div>
+        ) : !authStatus.authenticated ? (
+          <AdminAuthGate
+            storeTitle={settings.storeTitle}
+            authStatus={authStatus}
+            onAuthenticated={refreshAdminAuth}
+            onNavigateStore={() => navigateLocation('store', branch)}
           />
-
-          <PromoPlaylistGrid
+        ) : (
+          <AdminDashboard
+            branch={branch}
             promos={promos}
             resolvedUrls={resolvedUrls}
+            settings={settings}
             capabilities={capabilities}
+            syncVersion={syncVersion}
+            lastSyncedAt={lastSyncedAt}
+            isSyncing={isSyncing}
+            syncError={syncError}
             pendingMigrationPromos={pendingMigrationPromos}
             migrationProgress={migrationProgress}
             migrationError={migrationError}
+            onSwitchBranch={(nextBranch) => navigateLocation('admin', nextBranch)}
+            onSyncNow={() => syncFromServer(false, branch)}
             onMigrateLocalMedia={handleMigrateLocalMedia}
             onAddPromo={openNewEditor}
             onEditPromo={openEditModal}
@@ -741,52 +943,77 @@ export default function App() {
             onDeletePromo={handleDeletePromo}
             onToggleActive={handleToggleActive}
             onMovePromo={handleMovePromo}
-            onPreviewPromo={handlePreviewPromo}
-          />
-
-          <StoreSettingsSection
-            settings={settings}
-            capabilities={capabilities}
-            syncVersion={syncVersion}
-            lastSyncedAt={lastSyncedAt}
-            isSyncing={isSyncing}
-            syncError={syncError}
-            onSyncNow={() => syncFromServer(false)}
+            onPreviewPromoOnStore={handlePreviewPromoOnStore}
             onUpdateSettings={handleUpdateSettings}
             onResetDefaults={handleResetDefaults}
+            onImportDatabase={handleImportDatabase}
             onLaunchScreensaver={launchScreensaver}
+            onNavigateStore={() => navigateLocation('store', branch)}
+            onLogout={handleLogoutAdmin}
+            onAuthExpired={handleAuthExpired}
           />
-        </main>
+        )
+      ) : (
+        <div className="relative z-10 flex-1 flex flex-col">
+          <TopBar
+            storeTitle={settings.storeTitle}
+            onStartScreensaver={launchScreensaver}
+          />
 
-        <footer className="border-t border-[#DCE6DD] bg-white/85 backdrop-blur-xs py-6">
-          <div className="max-w-[1200px] mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <img
-                src={STORE_LOGO_PATH}
-                alt="SIBS Mart"
-                referrerPolicy="no-referrer"
-                className="h-9 w-auto object-contain mix-blend-multiply"
-              />
+          <main className="flex-1">
+            <PromoPreviewStage
+              activePromos={activePromos}
+              currentIndex={safeIndex}
+              resolvedUrls={resolvedUrls}
+              isPlaying={isPlaying}
+              muted={muted}
+              secondsRemaining={secondsRemaining}
+              idleSecondsLeft={idleSecondsLeft}
+              settings={settings}
+              readOnly
+              onTogglePlay={() => setIsPlaying((p) => !p)}
+              onToggleMute={() => setMuted((m) => !m)}
+              onPrev={handlePrev}
+              onNext={handleNext}
+              onSelectIndex={(idx) => setCurrentIndex(idx)}
+              onEditPromo={openEditModal}
+              onAddPromo={openNewEditor}
+              onLaunchScreensaver={launchScreensaver}
+            />
+          </main>
+
+          <footer className="border-t border-[#DCE6DD] bg-white/85 backdrop-blur-xs py-6">
+            <div className="max-w-[1200px] mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <img
+                  src={STORE_LOGO_PATH}
+                  alt={settings.storeTitle || 'Amanmart'}
+                  referrerPolicy="no-referrer"
+                  className="h-9 w-auto object-contain mix-blend-multiply"
+                />
+              </div>
+              <p className="text-xs text-[#43614B] text-center sm:text-right">
+                {settings.runningBannerNote || `${settings.storeTitle} · ${settings.storeTagline}`}
+              </p>
             </div>
-            <p className="text-xs text-[#43614B] text-center sm:text-right">
-              {settings.runningBannerNote || `${settings.storeTitle} · ${settings.storeTagline}`}
-            </p>
-          </div>
-        </footer>
-      </div>
+          </footer>
+        </div>
+      )}
 
-      <PromoEditorModal
-        isOpen={editorOpen}
-        initialMode={editorInitialMode}
-        editingPromo={editingPromo}
-        resolvedUrls={resolvedUrls}
-        capabilities={capabilities}
-        onClose={() => {
-          setEditorOpen(false);
-          setEditingPromo(null);
-        }}
-        onSave={handleSavePromo}
-      />
+      {route === 'admin' && authStatus?.authenticated && (
+        <PromoEditorModal
+          isOpen={editorOpen}
+          initialMode={editorInitialMode}
+          editingPromo={editingPromo}
+          resolvedUrls={resolvedUrls}
+          capabilities={capabilities}
+          onClose={() => {
+            setEditorOpen(false);
+            setEditingPromo(null);
+          }}
+          onSave={handleSavePromo}
+        />
+      )}
 
       <ScreensaverOverlay
         isOpen={isScreensaverOpen}

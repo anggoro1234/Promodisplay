@@ -1,4 +1,5 @@
 import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
+import { requireAdminAuth } from '../_lib/adminAuth.js';
 import { getConfiguredBlobToken } from '../_lib/cloudStore.js';
 
 const MAX_MEDIA_BYTES = 500 * 1024 * 1024; // 500 MB per file
@@ -23,6 +24,11 @@ export async function POST(request: Request): Promise<Response> {
       body,
       request,
       onBeforeGenerateToken: async (pathname) => {
+        const auth = await requireAdminAuth(request);
+        if (!auth.ok) {
+          throw new Error(auth.error || 'Admin login required to upload media.');
+        }
+
         if (!pathname.startsWith('sibsmart-media/')) {
           throw new Error('Uploads must target the sibsmart-media/ folder.');
         }
