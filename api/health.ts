@@ -1,10 +1,10 @@
-import { getStorageCapabilities } from './_lib/cloudStore.js';
+import { resolveStorageCapabilities } from './_lib/cloudStore.js';
 
 export async function GET(): Promise<Response> {
   return Response.json(
     {
       ok: true,
-      capabilities: getStorageCapabilities(),
+      capabilities: await resolveStorageCapabilities(),
       timestamp: Date.now(),
     },
     {

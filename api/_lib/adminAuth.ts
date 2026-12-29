@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { head, put } from '@vercel/blob';
+import { putBlobAuto, readBlobJsonAuto } from './blobClient.js';
 import {
   getConfiguredBlobToken,
   getConfiguredRedisCredentials,
@@ -93,21 +93,16 @@ export async function readAdminConfig(): Promise<AdminAuthRecord | null> {
 
   const blobToken = getConfiguredBlobToken();
   if (capabilities.hasBlob && blobToken) {
-    try {
-      const meta = await head(getBlobAdminConfigPath(), { token: blobToken });
-      const res = await fetch(`${meta.url}?t=${Date.now()}`, { cache: 'no-store' });
-      if (res.ok) {
-        const raw = (await res.json()) as Partial<AdminAuthRecord>;
-        if (typeof raw.salt === 'string' && typeof raw.passwordHash === 'string') {
-          return {
-            salt: raw.salt,
-            passwordHash: raw.passwordHash,
-            updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : Date.now(),
-          };
-        }
-      }
-    } catch {
-      return null;
+    const raw = await readBlobJsonAuto<Partial<AdminAuthRecord>>(
+      getBlobAdminConfigPath(),
+      blobToken
+    );
+    if (raw && typeof raw.salt === 'string' && typeof raw.passwordHash === 'string') {
+      return {
+        salt: raw.salt,
+        passwordHash: raw.passwordHash,
+        updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : Date.now(),
+      };
     }
     return null;
   }
@@ -148,9 +143,8 @@ export async function writeAdminConfig(record: AdminAuthRecord): Promise<void> {
 
   const blobToken = getConfiguredBlobToken();
   if (capabilities.hasBlob && blobToken) {
-    await put(getBlobAdminConfigPath(), JSON.stringify(record), {
+    await putBlobAuto(getBlobAdminConfigPath(), JSON.stringify(record), {
       token: blobToken,
-      access: 'public',
       allowOverwrite: true,
       addRandomSuffix: false,
       cacheControlMaxAge: 60,

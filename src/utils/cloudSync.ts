@@ -236,6 +236,14 @@ export function isCloudMediaUrl(url?: string): boolean {
   return Boolean(url && /^https?:\/\//i.test(url));
 }
 
+export function getPlayableMediaUrl(url?: string): string | undefined {
+  if (!url) return undefined;
+  if (url.includes('.private.blob.vercel-storage.com/')) {
+    return `/api/media?url=${encodeURIComponent(url)}`;
+  }
+  return url;
+}
+
 export function isLocalServerMediaUrl(url?: string): boolean {
   return Boolean(url && url.startsWith('/api/local-media/'));
 }
@@ -457,20 +465,39 @@ export async function uploadPromoMedia(
 
   if (capabilities?.hasBlob) {
     const pathname = `sibsmart-media/${Date.now()}-${resolvedName}`;
-    const blob = await upload(pathname, file, {
-      access: 'public',
-      handleUploadUrl: '/api/blob/upload',
-      headers: getAdminAuthHeaders(),
-      contentType: resolvedType,
-      multipart: file.size > 5 * 1024 * 1024,
-      abortSignal,
-      onUploadProgress: (evt) => {
-        onProgress?.(Math.min(100, Math.round(evt.percentage)));
-      },
-    });
-    return {
-      mediaUrl: blob.url,
-    };
+    const preferredAccess = capabilities.blobAccess ?? 'public';
+
+    const performUpload = (access: 'public' | 'private') =>
+      upload(pathname, file, {
+        access,
+        handleUploadUrl: '/api/blob/upload',
+        headers: getAdminAuthHeaders(),
+        contentType: resolvedType,
+        multipart: file.size > 5 * 1024 * 1024,
+        abortSignal,
+        onUploadProgress: (evt) => {
+          onProgress?.(Math.min(100, Math.round(evt.percentage)));
+        },
+      });
+
+    try {
+      const blob = await performUpload(preferredAccess);
+      return { mediaUrl: blob.url };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err ?? '');
+      const retryAccess: 'public' | 'private' | null =
+        /private store|cannot use public access/i.test(msg)
+          ? 'private'
+          : /public store|cannot use private access/i.test(msg)
+          ? 'public'
+          : null;
+
+      if (retryAccess && retryAccess !== preferredAccess) {
+        const blob = await performUpload(retryAccess);
+        return { mediaUrl: blob.url };
+      }
+      throw err;
+    }
   }
 
   if (!capabilities || capabilities.mode === 'local-disk') {

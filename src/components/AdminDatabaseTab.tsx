@@ -25,6 +25,7 @@ import {
   AdminUnauthorizedError,
   deleteAdminMediaFiles,
   fetchAdminMediaList,
+  getPlayableMediaUrl,
 } from '../utils/cloudSync';
 import { formatFileSize } from '../utils/mediaStorage';
 
@@ -377,7 +378,7 @@ export const AdminDatabaseTab: React.FC<AdminDatabaseTabProps> = ({
                             )}
                           </button>
                           <a
-                            href={item.url}
+                            href={getPlayableMediaUrl(item.url) || item.url}
                             target="_blank"
                             rel="noreferrer"
                             title="Buka media"

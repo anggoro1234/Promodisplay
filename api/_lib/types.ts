@@ -58,6 +58,7 @@ export interface StorageCapabilities {
   hasBlob: boolean;
   hasRedis: boolean;
   isVercel: boolean;
+  blobAccess?: 'public' | 'private';
 }
 
 export interface SyncedStoreState {

@@ -1,7 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { del, head, put } from '@vercel/blob';
+import { del } from '@vercel/blob';
 import { Redis } from '@upstash/redis';
+import {
+  detectBlobAccess,
+  getCachedBlobAccess,
+  putBlobAuto,
+  readBlobJsonAuto,
+} from './blobClient.js';
 import { getDefaultSettingsForBranch } from './defaults.js';
 import {
   normalizeBranchId,
@@ -102,6 +108,7 @@ export function getStorageCapabilities(): StorageCapabilities {
   const hasBlob = Boolean(getConfiguredBlobToken());
   const hasRedis = Boolean(getConfiguredRedisCredentials());
   const isVercel = Boolean(process.env.VERCEL);
+  const blobAccess = getCachedBlobAccess() ?? undefined;
 
   const mode =
     hasBlob && hasRedis
@@ -117,7 +124,16 @@ export function getStorageCapabilities(): StorageCapabilities {
     hasBlob,
     hasRedis,
     isVercel,
+    ...(blobAccess ? { blobAccess } : {}),
   };
+}
+
+export async function resolveStorageCapabilities(): Promise<StorageCapabilities> {
+  const token = getConfiguredBlobToken();
+  if (token && !getCachedBlobAccess()) {
+    await detectBlobAccess(token);
+  }
+  return getStorageCapabilities();
 }
 
 export function getRedisClient(): Redis | null {
@@ -294,18 +310,13 @@ export async function readStoreState(rawBranch?: string | null): Promise<{
 
   const blobToken = getConfiguredBlobToken();
   if (capabilities.hasBlob && blobToken) {
-    try {
-      const meta = await head(getBlobStatePath(branch), { token: blobToken });
-      const res = await fetch(`${meta.url}?t=${Date.now()}`, { cache: 'no-store' });
-      if (res.ok) {
-        const json = await res.json();
-        const state = normalizeStatePayload(json, branch);
-        return { found: Boolean(state), state, capabilities, branch };
-      }
-    } catch {
-      // State blob does not exist yet for this branch
-    }
-    return { found: false, state: null, capabilities, branch };
+    const raw = await readBlobJsonAuto<SyncedStoreState>(
+      getBlobStatePath(branch),
+      blobToken
+    );
+    const state = normalizeStatePayload(raw, branch);
+    const updatedCaps = getStorageCapabilities();
+    return { found: Boolean(state), state, capabilities: updatedCaps, branch };
   }
 
   if (!capabilities.isVercel) {
@@ -432,9 +443,8 @@ export async function writeStoreState(input: {
     if (!blobToken) {
       throw new Error('Vercel Blob token is missing.');
     }
-    await put(getBlobStatePath(branch), JSON.stringify(nextState), {
+    await putBlobAuto(getBlobStatePath(branch), JSON.stringify(nextState), {
       token: blobToken,
-      access: 'public',
       allowOverwrite: true,
       addRandomSuffix: false,
       cacheControlMaxAge: 60,
@@ -458,5 +468,5 @@ export async function writeStoreState(input: {
     ).catch(() => {});
   }
 
-  return { state: nextState, capabilities, branch };
+  return { state: nextState, capabilities: getStorageCapabilities(), branch };
 }

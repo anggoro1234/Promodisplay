@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ImageOff, Play } from 'lucide-react';
 import { PromoItem, STORE_LOGO_PATH } from '../types/promo';
+import { getPlayableMediaUrl } from '../utils/cloudSync';
 
 interface PromoVisualRendererProps {
   promo: PromoItem;
@@ -28,12 +29,13 @@ export const PromoVisualRenderer: React.FC<PromoVisualRendererProps> = ({
     setMediaError(false);
   }, [promo.id, resolvedUrl, promo.mediaUrl]);
 
-  const effectiveUrl =
+  const rawEffectiveUrl =
     promo.sourceKind === 'uploaded'
       ? promo.mediaUrl || resolvedUrl
       : promo.sourceKind === 'url'
       ? promo.mediaUrl
       : undefined;
+  const effectiveUrl = getPlayableMediaUrl(rawEffectiveUrl);
 
   useEffect(() => {
     const el = videoRef.current;

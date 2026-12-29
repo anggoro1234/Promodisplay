@@ -166,6 +166,11 @@ export default defineConfig(({ mode }) => {
               return;
             }
 
+            if (pathname === '/api/media') {
+              await handleApiModule(server, '/api/media.ts', req, res);
+              return;
+            }
+
             if (pathname === '/api/local-media' && method === 'POST') {
               try {
                 const authMod = await server.ssrLoadModule('/api/_lib/adminAuth.ts');
