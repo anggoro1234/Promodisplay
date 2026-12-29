@@ -9,11 +9,23 @@
   },
   "rewrites": [
     {
-      "source": "/api/:path*",
-      "destination": "/api/:path*"
+      "source": "/klm",
+      "destination": "/index.html"
     },
     {
-      "source": "/((?!api/|assets/).*)",
+      "source": "/krg",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/admin",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/klm/admin",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/krg/admin",
       "destination": "/index.html"
     }
   ]
